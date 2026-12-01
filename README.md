@@ -1,31 +1,30 @@
 # FoodMap
 
-## Rutas y búsqueda (Fase 2)
+FoodMap es una aplicación web pensada para descubrir restaurantes, cafés y otros lugares de comida cercanos al usuario. Está orientada especialmente a Caicedonia y funciona como una guía práctica, móvil y colaborativa.
 
-- `walk` y `bike` usan las instancias OSRM de FOSSGIS (`routed-foot` / `routed-bike`); `car` usa
-  el demo público. Se pueden apuntar a servidores propios con `OSRM_BASE_URL`, `OSRM_WALK_URL`,
-  `OSRM_BIKE_URL` y `OSRM_CAR_URL` en `.env.local`.
-- La búsqueda por nombre (`search.places`) busca **primero en la BD propia** y después complementa
-  con Nominatim desde el servidor (máximo 1 req/s, caché de 5 minutos); la interfaz espera 400 ms
-  de pausa antes de consultar. El alcance está acotado a **solo Caicedonia** (la BD solo tiene ese
-  municipio; Nominatim usa `viewbox=-75.872,4.381,-75.781,4.290`, `bounded=1` y
-  `countrycodes=co`) y la lista de restaurantes usa un radio fijo de 300 m.
+La idea es sencilla: ver en el mapa qué lugares hay cerca, consultar su información, saber cómo llegar y permitir que la comunidad ayude a mantener los datos actualizados.
 
-## Sincronización de restaurantes (F1-05)
+## ¿Qué ofrece?
 
-Overpass se consulta **solo desde el servidor**. La sincronización de Caicedonia se ejecuta:
+- Mapa interactivo con lugares cercanos.
+- Búsqueda por nombre y fichas básicas de cada local.
+- Rutas para llegar a pie, en bicicleta o en vehículo.
+- Acceso con correo y contraseña.
+- Favoritos y guardado de información para uso sin conexión.
+- Altas propuestas por usuarios, revisadas antes de publicarse.
+- Corrección de ubicaciones y reporte de datos incorrectos.
+- Panel de administración para moderar el contenido.
 
-- **Manual:** `npm run sync:overpass` (usa `DATABASE_URL` de `.env.local`).
-- **Programada:** Vercel Cron, una vez al día (`0 3 * * *` UTC → `/api/cron/sync-overpass`). Los
-  cron están disponibles en **todos los planes**; en Hobby se limitan a una ejecución diaria y
-  Vercel puede dispararlos en cualquier minuto de la hora 03 (precisión ±59 min).
-  El endpoint exige `Authorization: Bearer $CRON_SECRET`; Vercel envía ese header automáticamente
-  cuando `CRON_SECRET` existe como variable de **Production** en el proyecto (no basta con
-  `.env.local`). Cada deployment captura su copia del secreto: si se cambia, hay que redeployar.
-  Vercel no reintenta una invocación fallida; revisa los logs en *Schedules → Cron Jobs*.
-  El handler declara `maxDuration = 300` (el máximo de Hobby): una pasada real tardó ~69 s,
-  así que el límite anterior de 60 s habría devuelto 504.
+## Principios
 
-Ambas rutas comparten un *lock advisory* para no solapar pasadas. El `upsert` es por `osm_id`,
-así que repetir no duplica restaurantes; los que desaparecen de OSM se ignoran, no se borran.
+FoodMap prioriza una experiencia ligera, clara y usable desde el teléfono. Se apoya en datos abiertos y en servicios que no requieren un costo mensual. La información cargada por la comunidad pasa por revisión antes de mostrarse como verificada.
 
+El proyecto evita depender de APIs de pago y mantiene el tráfico del mapa dentro del propio servicio, para no exponer dominios externos desde el navegador.
+
+## Enfoque técnico
+
+La aplicación está construida con tecnologías web modernas: una interfaz responsive, mapas libres, una base de datos con soporte geoespacial y autenticación con correo y contraseña. El acceso remoto se realiza mediante un túnel HTTPS cuando se ejecuta localmente.
+
+## Documentación
+
+Este README es una presentación general del producto. Los detalles de arquitectura, despliegue, configuración y operación se mantienen en la documentación interna del proyecto.
