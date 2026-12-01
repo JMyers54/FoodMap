@@ -6,7 +6,8 @@ import { runSeed } from "../../../../../scripts/seed-caicedonia.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// Hobby permite hasta 300 s. Overpass puede tardar ~70 s (medido en local); 60 s daba 504.
+export const maxDuration = 300;
 
 const lockKey = 4_100_505;
 

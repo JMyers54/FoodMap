@@ -5,6 +5,7 @@ export type NearbyRestaurant = {
     name: string;
     type: string;
     cuisines: string[];
+    verified: boolean;
     lat: number;
     lng: number;
     distanceM: number;
@@ -29,6 +30,7 @@ export async function listNearbyRestaurants(
         name: row.nombre,
         type: row.tipo,
         cuisines: row.cocinas,
+        verified: row.verificado,
         lat: row.lat,
         lng: row.lng,
         distanceM: row.distancia_m,

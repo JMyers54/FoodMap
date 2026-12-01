@@ -8,6 +8,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 
 import { useGeolocation, type GeoPosition } from "@domain/location/gps/provider/geolocation-context";
+import { distanceMeters } from "@domain/location/gps/service/watch-user-position";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
 
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -28,10 +29,21 @@ export type MapRoute = {
     geometry: [number, number][];
 };
 
+/** Línea guía que se dibuja al instante mientras OSRM calcula la ruta real. */
+export type RoutePreview = {
+    from: { lat: number; lng: number };
+    to: { lat: number; lng: number };
+};
+
 type MapLibreModule = typeof import("maplibre-gl");
 
 const ROUTE_SOURCE_ID = "foodmap-route";
 const ROUTE_LAYER_ID = "foodmap-route-line";
+const PREVIEW_SOURCE_ID = "foodmap-route-preview";
+const PREVIEW_LAYER_ID = "foodmap-route-preview-line";
+const SELECTION_SOURCE_ID = "foodmap-selection";
+const SELECTION_FILL_LAYER_ID = "foodmap-selection-fill";
+const SELECTION_LINE_LAYER_ID = "foodmap-selection-line";
 const TILE_ORIGIN = "https://tiles.openfreemap.org";
 const TILE_PROXY_PATH = "/api/tiles";
 
@@ -53,6 +65,20 @@ function markerElement(restaurant: MapRestaurant) {
         "h-4 w-4 rounded-full border-2 border-white shadow-md focus:outline-none focus:ring-2 focus:ring-white";
     element.style.backgroundColor = MARKER_COLORS[restaurant.type] ?? "#38bdf8";
     element.setAttribute("aria-label", popupText(restaurant));
+    return element;
+}
+
+/** Marcador del destino elegido: más grande y con anillo para diferenciarlo del resto. */
+function destinationElement(label: string) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.dataset.foodmapDestination = "true";
+    element.className =
+        "relative flex h-8 w-8 items-center justify-center rounded-full border-[3px] border-white bg-[#b45309] shadow-[0_2px_10px_rgba(43,26,16,0.6)] ring-2 ring-[#b45309]/40 focus:outline-none focus:ring-4 focus:ring-white";
+    const dot = document.createElement("span");
+    dot.className = "h-2 w-2 rounded-full bg-[#fff7e8]";
+    element.appendChild(dot);
+    element.setAttribute("aria-label", label);
     return element;
 }
 
@@ -128,30 +154,146 @@ function syncRoute(map: MapLibreMap, route: MapRoute | null) {
 
     const lngs = route.geometry.map(([, lng]) => lng);
     const lats = route.geometry.map(([lat]) => lat);
+    // La hoja de resultados tapa ~30 % del alto: dejamos ese margen abajo para que el
+    // destino y el inicio de la ruta no queden escondidos tras ella.
+    const bottomPadding = Math.round(Math.min(window.innerHeight * 0.38, 320));
     map.fitBounds(
         [
             [Math.min(...lngs), Math.min(...lats)],
             [Math.max(...lngs), Math.max(...lats)],
         ],
-        { padding: 70, duration: 900, maxZoom: 16 },
+        {
+            padding: { top: 90, bottom: bottomPadding, left: 40, right: 40 },
+            duration: 900,
+            maxZoom: 16,
+        },
     );
+}
+
+/** Una línea recta y discontinua: feedback inmediato, sin fingir la geometría de OSRM. */
+function circlePolygon(lng: number, lat: number, radiusM: number, points = 64): [number, number][] {
+    const coords: [number, number][] = [];
+    const earthRadius = 6378137;
+    for (let i = 0; i < points; i++) {
+        const angle = (i / points) * 2 * Math.PI;
+        const dx = radiusM * Math.cos(angle);
+        const dy = radiusM * Math.sin(angle);
+        const dLat = (dy / earthRadius) * (180 / Math.PI);
+        const dLng = (dx / (earthRadius * Math.cos((lat * Math.PI) / 180))) * (180 / Math.PI);
+        coords.push([lng + dLng, lat + dLat]);
+    }
+    coords.push(coords[0]);
+    return coords;
+}
+
+function syncRoutePreview(map: MapLibreMap, preview: RoutePreview | null) {
+    const data = {
+        type: "FeatureCollection" as const,
+        features: preview
+            ? [
+                  {
+                      type: "Feature" as const,
+                      properties: {},
+                      geometry: {
+                          type: "LineString" as const,
+                          coordinates: [
+                              [preview.from.lng, preview.from.lat],
+                              [preview.to.lng, preview.to.lat],
+                          ] as [number, number][],
+                      },
+                  },
+              ]
+            : [],
+    };
+
+    const source = map.getSource(PREVIEW_SOURCE_ID);
+    if (!source) {
+        map.addSource(PREVIEW_SOURCE_ID, { type: "geojson", data });
+        map.addLayer({
+            id: PREVIEW_LAYER_ID,
+            type: "line",
+            source: PREVIEW_SOURCE_ID,
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+                "line-color": "#b45309",
+                "line-width": 3,
+                "line-opacity": 0.7,
+                "line-dasharray": [1.5, 1.5],
+            },
+        });
+    } else {
+        (source as GeoJSONSource).setData(data);
+    }
+}
+
+function syncSelectionZone(
+    map: MapLibreMap,
+    zone: { lat: number; lng: number; radiusM: number } | null,
+) {
+    const data = {
+        type: "FeatureCollection" as const,
+        features: zone
+            ? [
+                  {
+                      type: "Feature" as const,
+                      properties: {},
+                      geometry: {
+                          type: "Polygon" as const,
+                          coordinates: [circlePolygon(zone.lng, zone.lat, zone.radiusM)],
+                      },
+                  },
+              ]
+            : [],
+    };
+    const source = map.getSource(SELECTION_SOURCE_ID);
+    if (!source) {
+        map.addSource(SELECTION_SOURCE_ID, { type: "geojson", data });
+        map.addLayer({
+            id: SELECTION_FILL_LAYER_ID,
+            type: "fill",
+            source: SELECTION_SOURCE_ID,
+            paint: { "fill-color": "#3b82f6", "fill-opacity": 0.15 },
+        });
+        map.addLayer({
+            id: SELECTION_LINE_LAYER_ID,
+            type: "line",
+            source: SELECTION_SOURCE_ID,
+            paint: { "line-color": "#2563eb", "line-width": 2, "line-dasharray": [2, 2] },
+        });
+    } else {
+        (source as GeoJSONSource).setData(data);
+    }
 }
 
 export function MapView({
     restaurants,
     route = null,
+    routePreview = null,
+    focus = null,
+    destination = null,
 }: {
     restaurants: MapRestaurant[];
     route?: MapRoute | null;
+    /** Línea guía mientras se calcula la ruta; se sustituye por la geometría real. */
+    routePreview?: RoutePreview | null;
+    /** Lugar elegido en la búsqueda por nombre; mientras esté activo, el mapa no sigue al GPS. */
+    focus?: { lat: number; lng: number } | null;
+    /** Destino de la ruta: marcador propio, distinto de los puntos de los restaurantes. */
+    destination?: { lat: number; lng: number; name: string } | null;
 }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<MapLibreMap | null>(null);
     const maplibreRef = useRef<MapLibreModule | null>(null);
     const positionRef = useRef<GeoPosition | null>(null);
     const markerRef = useRef<MapLibreMarker | null>(null);
+    const destinationMarkerRef = useRef<MapLibreMarker | null>(null);
     const restaurantMarkersRef = useRef<Map<string, MapLibreMarker>>(new Map());
     const restaurantsRef = useRef<MapRestaurant[]>(restaurants);
     const routeRef = useRef<MapRoute | null>(route);
+    const previewRef = useRef<RoutePreview | null>(routePreview);
+    const lastPanCenterRef = useRef<GeoPosition | null>(null);
+    const focusRef = useRef(focus);
+    focusRef.current = focus;
     const [mapError, setMapError] = useState(false);
     const [retryKey, setRetryKey] = useState(0);
     const { position } = useGeolocation();
@@ -209,11 +351,12 @@ export function MapView({
                     restaurantMarkers,
                 );
                 syncRoute(instance, routeRef.current);
+                syncRoutePreview(instance, previewRef.current);
             });
 
             mapRef.current = instance;
 
-            const initial = positionRef.current;
+            const initial = focusRef.current ?? positionRef.current;
             if (initial) {
                 instance.easeTo({
                     center: [initial.lng, initial.lat],
@@ -234,6 +377,7 @@ export function MapView({
                 marker.remove();
             }
             restaurantMarkers.clear();
+            destinationMarkerRef.current = null;
             mapRef.current?.remove();
             mapRef.current = null;
             maplibreRef.current = null;
@@ -259,6 +403,42 @@ export function MapView({
     }, [route]);
 
     useEffect(() => {
+        previewRef.current = routePreview;
+        const map = mapRef.current;
+        if (!map || !map.isStyleLoaded()) return;
+
+        syncRoutePreview(map, routePreview);
+    }, [routePreview]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        const maplibregl = maplibreRef.current;
+        if (!map || !maplibregl) return;
+
+        if (!destination) {
+            destinationMarkerRef.current?.remove();
+            destinationMarkerRef.current = null;
+            return;
+        }
+
+        const label = `${m.map.destination}: ${destination.name}`;
+        const popup = new maplibregl.Popup({ offset: 18, closeButton: false }).setText(label);
+        const marker = destinationMarkerRef.current;
+
+        if (marker) {
+            marker.setLngLat([destination.lng, destination.lat]).setPopup(popup);
+            marker.getElement().setAttribute("aria-label", label);
+        } else {
+            destinationMarkerRef.current = new maplibregl.Marker({
+                element: destinationElement(label),
+            })
+                .setLngLat([destination.lng, destination.lat])
+                .setPopup(popup)
+                .addTo(map);
+        }
+    }, [destination, m.map.destination]);
+
+    useEffect(() => {
         positionRef.current = position;
         const map = mapRef.current;
         if (!position || !map) return;
@@ -267,7 +447,7 @@ export function MapView({
             markerRef.current.setLngLat([position.lng, position.lat]);
         } else {
             void (async () => {
-                const maplibregl = await import("maplibre-gl");
+                const maplibregl = maplibreRef.current ?? (await import("maplibre-gl"));
                 if (mapRef.current !== map || markerRef.current) return;
                 markerRef.current = new maplibregl.Marker()
                     .setLngLat([position.lng, position.lat])
@@ -275,11 +455,21 @@ export function MapView({
             })();
         }
 
-        // Con la ruta visible queremos encuadrar los dos extremos, no seguir al usuario.
-        if (!routeRef.current) {
-            map.panTo([position.lng, position.lat], { duration: 900 });
-        }
+        // Con la ruta visible o una búsqueda activa no seguimos al usuario.
+        if (routeRef.current || focusRef.current) return;
+        // Recentrar con cada fix de GPS deja el mapa siempre animándose. Solo nos
+        // movemos cuando el usuario se alejó de verdad del centro actual.
+        const last = lastPanCenterRef.current;
+        if (last && distanceMeters(last, position) < 30) return;
+        lastPanCenterRef.current = position;
+        map.easeTo({ center: [position.lng, position.lat], duration: 300 });
     }, [position]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map || !focus) return;
+        map.flyTo({ center: [focus.lng, focus.lat], zoom: 15.5, duration: 900 });
+    }, [focus]);
 
     return (
         <div className="relative h-full w-full">

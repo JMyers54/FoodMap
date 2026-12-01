@@ -7,6 +7,7 @@ export type RestaurantDetailRow = {
     nombre: string;
     tipo: string;
     cocinas: string[];
+    verificado: boolean;
     direccion: string | null;
     telefono: string | null;
     web: string | null;
@@ -23,6 +24,7 @@ export async function findRestaurantById(
                nombre,
                tipo,
                cocinas,
+               verificado,
                direccion,
                telefono,
                web,

@@ -9,6 +9,46 @@ const UPSTREAM_ORIGIN = "https://tiles.openfreemap.org";
 const TIMEOUT_MS = 10_000;
 const FORWARDED_HEADERS = ["accept", "accept-language"];
 
+/**
+ * El estilo liberty compara `ref_length` con números, pero algunos features no
+ * traen esa propiedad. MapLibre avisa en cada feature (`null` no es número) y
+ * descarta el escudo. `coalesce(..., 0)` mantiene el diseño y calla el aviso.
+ */
+const NUMBER_OPERATORS = new Set(["<", "<=", ">", ">="]);
+
+function patchRefLength(value: unknown): void {
+    if (!Array.isArray(value)) return;
+
+    if (
+        value.length === 3 &&
+        NUMBER_OPERATORS.has(value[0]) &&
+        Array.isArray(value[1]) &&
+        value[1][0] === "get" &&
+        value[1][1] === "ref_length" &&
+        typeof value[2] === "number"
+    ) {
+        value[1] = ["coalesce", ["get", "ref_length"], 0];
+        return;
+    }
+
+    for (const child of value) patchRefLength(child);
+}
+
+function patchStyle(body: string): string {
+    try {
+        const style: unknown = JSON.parse(body);
+        const layers = (style as { layers?: unknown })?.layers;
+        if (Array.isArray(layers)) {
+            for (const layer of layers) {
+                patchRefLength((layer as { filter?: unknown })?.filter);
+            }
+        }
+        return JSON.stringify(style);
+    } catch {
+        return body;
+    }
+}
+
 export async function GET(
     request: NextRequest,
     context: { params: Promise<{ path: string[] }> },
@@ -49,6 +89,16 @@ export async function GET(
     for (const name of ["etag", "last-modified"]) {
         const value = upstream.headers.get(name);
         if (value) responseHeaders.set(name, value);
+    }
+
+    if (path[0] === "styles") {
+        const patched = patchStyle(await upstream.text());
+        responseHeaders.set("content-type", "application/json; charset=utf-8");
+        return new Response(patched, {
+            status: upstream.status,
+            statusText: upstream.statusText,
+            headers: responseHeaders,
+        });
     }
 
     return new Response(upstream.body, {

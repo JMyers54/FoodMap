@@ -1,4 +1,4 @@
-export type TrackedPosition = { lat: number; lng: number };
+export type TrackedPosition = { lat: number; lng: number; accuracyM?: number };
 
 type WatchUserPositionOptions = {
     minDistanceM: number;
@@ -17,6 +17,11 @@ export function distanceMeters(a: TrackedPosition, b: TrackedPosition): number {
     return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
+/**
+ * Adquisición en dos fases: una posición aproximada inmediata (red/Wi-Fi, con caché)
+ * para que el mapa aparezca enseguida, y el watch de alta precisión para refinarla.
+ * El watch sigue activo para el seguimiento continuo.
+ */
 export function watchUserPosition({
     minDistanceM,
     minIntervalMs,
@@ -25,22 +30,86 @@ export function watchUserPosition({
 }: WatchUserPositionOptions): () => void {
     let lastAccepted: TrackedPosition | null = null;
     let lastAcceptedAt = 0;
+    let hasPosition = false;
+    let hasPrecise = false;
+    let settled = false;
+    let stopped = false;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
 
-    const watchId = navigator.geolocation.watchPosition(
-        (coords) => {
-            const next = { lat: coords.coords.latitude, lng: coords.coords.longitude };
-            const now = Date.now();
+    const schedule = (callback: () => void, delayMs: number) => {
+        const id = setTimeout(() => {
+            timers.delete(id);
+            if (!stopped) callback();
+        }, delayMs);
+        timers.add(id);
+    };
 
-            if (lastAccepted && now - lastAcceptedAt < minIntervalMs) return;
-            if (lastAccepted && distanceMeters(lastAccepted, next) < minDistanceM) return;
+    const clearTimers = () => {
+        for (const id of timers) clearTimeout(id);
+        timers.clear();
+    };
 
-            lastAccepted = next;
-            lastAcceptedAt = now;
-            onPosition(next);
+    const accept = (coords: GeolocationCoordinates, precise = false) => {
+        if (stopped) return;
+        // Una lectura vieja por red nunca debe sobrescribir una posición ya precisa.
+        if (hasPrecise && !precise) return;
+        const next = { lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy };
+
+        if (lastAccepted && !(precise && !hasPrecise)) {
+            if (Date.now() - lastAcceptedAt < minIntervalMs) return;
+            if (distanceMeters(lastAccepted, next) < minDistanceM) return;
+        }
+        if (precise && hasPrecise && lastAccepted && distanceMeters(lastAccepted, next) < 1) return;
+
+        const firstPrecise = precise && !hasPrecise;
+        if (precise) hasPrecise = true;
+        lastAccepted = next;
+        lastAcceptedAt = Date.now();
+        hasPosition = true;
+        settled = false;
+        // Solo cancelamos el corte duro: el watch de precisión debe seguir activo.
+        if (!firstPrecise) clearTimers();
+        onPosition(next);
+    };
+
+    const fail = (code: number) => {
+        if (stopped || settled || hasPosition) return;
+        settled = true;
+        clearTimers();
+        onError(code);
+    };
+
+    // Fase rápida: reutiliza la última lectura conocida y no espera al GPS satelital.
+    navigator.geolocation.getCurrentPosition(
+        (position) => accept(position.coords),
+        () => {
+            // Si falla, seguimos con el watch y con el reintento de abajo.
         },
-        (error) => onError(error.code),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
+        { enableHighAccuracy: false, maximumAge: 300_000, timeout: 4_000 },
     );
 
-    return () => navigator.geolocation.clearWatch(watchId);
+    const watchId = navigator.geolocation.watchPosition(
+        (position) => accept(position.coords, true),
+        (error) => fail(error.code),
+        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
+    );
+
+    // Segunda oportunidad por red si la primera lectura rápida tampoco llegó.
+    schedule(() => {
+        if (hasPosition) return;
+        navigator.geolocation.getCurrentPosition(
+            (position) => accept(position.coords),
+            () => undefined,
+            { enableHighAccuracy: false, maximumAge: 60_000, timeout: 10_000 },
+        );
+    }, 5_000);
+
+    // Nunca dejar el aviso en "Buscando ubicación…" para siempre.
+    schedule(() => fail(2), 25_000);
+
+    return () => {
+        stopped = true;
+        clearTimers();
+        navigator.geolocation.clearWatch(watchId);
+    };
 }

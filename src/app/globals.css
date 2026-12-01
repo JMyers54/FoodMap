@@ -30,3 +30,18 @@
     background: #b45309;
     border-radius: 9999px;
 }
+
+/*
+ * Los controles de MapLibre (zoom + brújula) venían en `top-right` y tapaban el
+ * buscador y el botón de Opciones. Los bajamos lo suficiente para dejar libre la
+ * franja superior donde flotan esos botones.
+ */
+.maplibregl-ctrl-top-right.maplibregl-ctrl-top-right {
+    top: 120px !important;
+}
+
+@media (max-width: 640px) {
+    .maplibregl-ctrl-top-right.maplibregl-ctrl-top-right {
+        top: 112px !important;
+    }
+}

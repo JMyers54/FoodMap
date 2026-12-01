@@ -14,15 +14,22 @@ type OsrmResponse = {
     }>;
 };
 
-const PROFILE: Record<RouteMode, string> = {
-    walk: "walking",
-    bike: "cycling",
-    car: "driving",
+/**
+ * Cada modo usa un servidor OSRM con su propio perfil. El demo de `router.project-osrm.org`
+ * solo tiene perfil coche, por eso `walk`/`bike` apuntan a las instancias de FOSSGIS
+ * (`routed-foot` / `routed-bike`): así las tres geometrías y duraciones son realmente distintas.
+ *
+ * Para un despliegue propio basta con definir `OSRM_BASE_URL` (o una por modo).
+ */
+const GENERIC_BASE = process.env.OSRM_BASE_URL ?? "https://router.project-osrm.org";
+
+const MODE_BASE: Record<RouteMode, string> = {
+    car: process.env.OSRM_CAR_URL ?? GENERIC_BASE,
+    walk: process.env.OSRM_WALK_URL ?? "https://routing.openstreetmap.de/routed-foot",
+    bike: process.env.OSRM_BIKE_URL ?? "https://routing.openstreetmap.de/routed-bike",
 };
 
-const BASE_URL = process.env.OSRM_BASE_URL ?? "https://router.project-osrm.org";
-
-/** `fetch` de Next sale por IPv6 y OSRM demo no responde ahí; forzamos IPv4. */
+/** `fetch` de Next sale por IPv6 y OSRM no responde ahí; forzamos IPv4. */
 function requestJson(url: URL): Promise<OsrmResponse> {
     const requester = url.protocol === "https:" ? httpsRequest : httpRequest;
 
@@ -63,16 +70,57 @@ function requestJson(url: URL): Promise<OsrmResponse> {
     });
 }
 
-export async function requestRoute({ from, to, mode }: RouteInput) {
-    const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
-    const url = new URL(
-        `${BASE_URL}/route/v1/${PROFILE[mode]}/${coords}?overview=full&geometries=geojson&steps=false`,
-    );
+type OsrmRoute = NonNullable<OsrmResponse["routes"]>[number];
 
+/**
+ * Las rutas cambian poco: el mismo origen (redondeado) y destino se piden muchas veces
+ * mientras el usuario se mueve. Cacheamos en memoria para no depender de OSRM en cada
+ * refetch y para que las respuestas repetidas sean instantáneas.
+ */
+const ROUTE_TTL_MS = 10 * 60_000;
+const ROUTE_CACHE_MAX = 200;
+const routeCache = new Map<string, { route: OsrmRoute; expires: number }>();
+
+const round = (value: number) => Math.round(value * 10_000) / 10_000;
+
+function cacheKey({ from, to, mode }: RouteInput): string {
+    return `${mode}:${round(from.lat)},${round(from.lng)}:${round(to.lat)},${round(to.lng)}`;
+}
+
+async function fetchRoute(base: string, coords: string): Promise<OsrmRoute[]> {
+    const url = new URL(
+        // `simplified` basta para dibujar la línea y reduce mucho el payload.
+        `${base}/route/v1/driving/${coords}?overview=simplified&geometries=geojson&steps=false`,
+    );
     const payload = await requestJson(url);
     if (payload.code !== "Ok" || !payload.routes?.length) {
         throw new Error(`OSRM no encontró ruta (${payload.code})`);
     }
+    return payload.routes;
+}
 
-    return payload.routes[0];
+export async function requestRoute(input: RouteInput) {
+    const key = cacheKey(input);
+    const cached = routeCache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.route;
+
+    const { from, to, mode } = input;
+    const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
+    const base = MODE_BASE[mode];
+
+    let route: OsrmRoute;
+    try {
+        route = (await fetchRoute(base, coords))[0];
+    } catch (error) {
+        // Si el servidor especializado falla, degradamos al genérico para no romper la ruta.
+        if (base === GENERIC_BASE) throw error;
+        route = (await fetchRoute(GENERIC_BASE, coords))[0];
+    }
+
+    if (routeCache.size >= ROUTE_CACHE_MAX) {
+        const oldest = routeCache.keys().next().value;
+        if (oldest) routeCache.delete(oldest);
+    }
+    routeCache.set(key, { route, expires: Date.now() + ROUTE_TTL_MS });
+    return route;
 }

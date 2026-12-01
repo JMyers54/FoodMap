@@ -1,9 +1,16 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import {
+    createRestaurant,
+    createRestaurantSchema,
+    DuplicateRestaurantError,
+    NotFoundInSourcesError,
+} from "../../business/create-restaurant";
 import { getRestaurantDetail } from "../../business/restaurant-detail";
 import { listNearbyRestaurants } from "../../business/nearby-restaurants";
 
-import { publicProcedure, router } from "@/shared/trpc/init";
+import { protectedProcedure, publicProcedure, router } from "@/shared/trpc/init";
 
 const RESTAURANT_TYPES = ["restaurant", "cafe", "fast_food", "bar"] as const;
 
@@ -25,6 +32,26 @@ export const restaurantsRouter = router({
     byId: publicProcedure
         .input(z.object({ id: z.uuid() }))
         .query(({ input }) => getRestaurantDetail(input.id)),
+
+    /** Alta de usuario: pendiente de moderación (F3-03/F3-10). */
+    create: protectedProcedure
+        .input(createRestaurantSchema)
+        .mutation(async ({ ctx, input }) => {
+            try {
+                return await createRestaurant(input, ctx.user.id);
+            } catch (error) {
+                if (error instanceof DuplicateRestaurantError) {
+                    throw new TRPCError({ code: "CONFLICT", message: error.message });
+                }
+                if (error instanceof NotFoundInSourcesError) {
+                    throw new TRPCError({ code: "PRECONDITION_FAILED", message: error.message });
+                }
+                if (error instanceof Error && error.message.includes("fuera del área")) {
+                    throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+                }
+                throw error;
+            }
+        }),
 
     ping: publicProcedure
         .input(

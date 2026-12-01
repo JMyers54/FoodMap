@@ -5,6 +5,7 @@ export type RestaurantDetail = {
     name: string;
     type: string;
     cuisines: string[];
+    verified: boolean;
     address: string | null;
     phone: string | null;
     website: string | null;
@@ -24,6 +25,7 @@ export async function getRestaurantDetail(
         name: row.nombre,
         type: row.tipo,
         cuisines: row.cocinas,
+        verified: row.verificado,
         address: row.direccion,
         phone: row.telefono,
         website: row.web,

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { Providers } from "./providers";
@@ -6,7 +6,19 @@ import "./globals.css";
 
 export const metadata: Metadata = {
     title: "FoodMap",
-    description: "Encuentra restaurantes  cerca de ti",
+    description: "Encuentra restaurantes cerca de ti",
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+        capable: true,
+        title: "FoodMap",
+        statusBarStyle: "default",
+    },
+};
+
+export const viewport: Viewport = {
+    width: "device-width",
+    initialScale: 1,
+    themeColor: "#b45309",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

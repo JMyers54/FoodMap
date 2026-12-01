@@ -7,6 +7,7 @@ export type NearbyRestaurantRow = {
     nombre: string;
     tipo: string;
     cocinas: string[];
+    verificado: boolean;
     lat: number;
     lng: number;
     distancia_m: number;
@@ -37,6 +38,7 @@ export async function findNearbyRestaurants({
                r.nombre,
                r.tipo,
                r.cocinas,
+               r.verificado,
                st_y(r.ubicacion::geometry) as lat,
                st_x(r.ubicacion::geometry) as lng,
                round(st_distance(r.ubicacion, ${point})::numeric)::int as distancia_m

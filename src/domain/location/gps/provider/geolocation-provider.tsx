@@ -17,10 +17,9 @@ export function GeolocationProvider({ children }: { children: ReactNode }) {
     const [messageKey, setMessageKey] = useState<GeoMessageKey | null>(null);
     const stopWatchingRef = useRef<(() => void) | null>(null);
     const queryPositionRef = useRef<GeoPosition | null>(null);
-    const autoRequestedRef = useRef(false);
 
     const requestLocation = useCallback(() => {
-        if (status === "prompt") return;
+        if (stopWatchingRef.current) return;
 
         if (!("geolocation" in navigator)) {
             setStatus("unavailable");
@@ -28,14 +27,14 @@ export function GeolocationProvider({ children }: { children: ReactNode }) {
             return;
         }
 
-        stopWatchingRef.current?.();
-
         setStatus("prompt");
         setMessageKey(null);
 
         stopWatchingRef.current = watchUserPosition({
-            minDistanceM: 0,
-            minIntervalMs: 0,
+            // El marcador del mapa no necesita 1 actualización de React por segundo;
+            // 10 m / 1 s mantiene el seguimiento fluido sin re-renderizar todo.
+            minDistanceM: 10,
+            minIntervalMs: 1_000,
             onPosition: (next) => {
                 setPosition(next);
                 setStatus("granted");
@@ -57,12 +56,13 @@ export function GeolocationProvider({ children }: { children: ReactNode }) {
                 }
             },
         });
-    }, [status]);
+    }, []);
 
     // El permiso se pide al abrir la app: no hay botón de ubicación en la interfaz.
+    // En desarrollo StrictMode desmonta y vuelve a montar el provider; si el watch
+    // quedó cancelado pero el estado sigue en "prompt", hay que volver a pedirlo.
     useEffect(() => {
-        if (status === "idle" && !autoRequestedRef.current) {
-            autoRequestedRef.current = true;
+        if ((status === "idle" || status === "prompt") && !stopWatchingRef.current) {
             requestLocation();
         }
     }, [status, requestLocation]);
