@@ -57,3 +57,4 @@ Nota: el túnel **Cloudflared** es opcional y solo sirve para exponer tu máquin
 ## Documentación
 
 Este README es una presentación general del producto. Los detalles de arquitectura, despliegue, configuración y operación se mantienen en la documentación interna del proyecto.
+
