@@ -221,6 +221,7 @@ export function HomeScreen() {
     const [storageMb, setStorageMb] = useState<number | null>(null);
     const [offlineRestaurants, setOfflineRestaurants] = useState<OfflineRestaurant[]>([]);
     const [searchText, setSearchText] = useState("");
+    const [rankingType, setRankingType] = useState<RestaurantType | null>(null);
     const [searchFocus, setSearchFocus] = useState<{
         id: string;
         lat: number;
@@ -407,6 +408,14 @@ export function HomeScreen() {
             }
         },
     });
+
+    const rankingQuery = trpc.restaurants.ranking.useQuery(
+        {
+            limit: 20,
+            ...(rankingType ? { type: rankingType } : {}),
+        },
+        { enabled: selectedOption === "ranking", staleTime: 5 * 60_000, refetchOnWindowFocus: false },
+    );
 
     const debouncedQuery = useDebounced(searchText.trim(), 400);
     const placeSearch = trpc.search.places.useQuery(
@@ -1633,7 +1642,91 @@ export function HomeScreen() {
                             )}
 
                             {selectedOption === "ranking" && (
-                                <p className="text-xs text-black/60">{m.options.comingSoon}</p>
+                                <section className="space-y-3 rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-black/50">
+                                        {m.options.ranking}
+                                    </p>
+                                    <p className="text-[11px] text-black/55">{m.filters.title}</p>
+                                    <div className="flex gap-2 overflow-x-auto pb-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => setRankingType(null)}
+                                            aria-pressed={rankingType === null}
+                                            className={chipClass(rankingType === null)}
+                                        >
+                                            {m.filters.all}
+                                        </button>
+                                        {FILTER_TYPES.map(({ value, key }) => (
+                                            <button
+                                                key={value}
+                                                type="button"
+                                                onClick={() => setRankingType(value)}
+                                                aria-pressed={rankingType === value}
+                                                className={chipClass(rankingType === value)}
+                                            >
+                                                {m.categories[key]}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {rankingQuery.isPending && (
+                                        <p className="text-xs text-black/60">{m.results.loading}</p>
+                                    )}
+                                    {rankingQuery.isError && (
+                                        <p role="alert" className="text-xs text-[#b91c1c]">
+                                            {m.results.error}
+                                        </p>
+                                    )}
+                                    {rankingQuery.isSuccess && rankingQuery.data.length === 0 && (
+                                        <p className="text-xs text-black/60">{m.results.empty}</p>
+                                    )}
+                                    {rankingQuery.data?.map((row, idx) => (
+                                        <div
+                                            key={row.id}
+                                            className="rounded-2xl border border-black/10 bg-[#fff7e8]/80 p-3"
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-semibold text-black/50">
+                                                        #{idx + 1}
+                                                    </p>
+                                                    <p className="truncate text-sm font-semibold text-black/85">
+                                                        {row.name}
+                                                    </p>
+                                                    <p className="text-xs text-black/55">
+                                                        {m.categories[categoryOf({ type: row.type })]}
+                                                    </p>
+                                                </div>
+                                                <div className="shrink-0 text-right text-xs text-black/75">
+                                                    <p className="font-semibold">
+                                                        ★ {Number(row.avg).toFixed(1)}
+                                                    </p>
+                                                    <p className="text-[10px] text-black/50">
+                                                        ({row.count})
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSearchFocus({
+                                                        id: row.id,
+                                                        lat: row.lat,
+                                                        lng: row.lng,
+                                                        name: row.name,
+                                                    });
+                                                    setSearchText(row.name);
+                                                    setRouteTarget(null);
+                                                    setFiltersOpen(false);
+                                                    setOptionsOpen(false);
+                                                    optionsTriggerRef.current?.focus();
+                                                }}
+                                                className="mt-2 text-xs font-medium text-[#b45309] underline"
+                                            >
+                                                {m.favorites.viewOnMap}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </section>
                             )}
                             {selectedOption === "events" && (
                                 <section className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm text-black/70">

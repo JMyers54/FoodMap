@@ -1,6 +1,8 @@
 import { favoritesRouter } from "@/domain/community/favorites/presentation/http/router";
 import { moderationRouter } from "@/domain/community/moderation/presentation/http/router";
+import { ratingsRouter } from "@/domain/community/ratings/presentation/http/router";
 import { reportsRouter } from "@/domain/community/reports/presentation/http/router";
+import { reviewsRouter } from "@/domain/community/reviews/presentation/http/router";
 import { restaurantsRouter } from "@/domain/discovery/restaurants/presentation/http/router";
 import { searchRouter } from "@/domain/discovery/search/presentation/http/router";
 import { routesRouter } from "@/domain/navigation/routes/presentation/http/router";
@@ -11,6 +13,8 @@ export const appRouter = router({
   routes: routesRouter,
   search: searchRouter,
   favorites: favoritesRouter,
+  ratings: ratingsRouter,
+  reviews: reviewsRouter,
   moderation: moderationRouter,
   reports: reportsRouter,
 });

@@ -5,13 +5,40 @@ import { useState } from "react";
 
 import { trpc } from "@/app/trpc";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
+import { useAuth } from "@/shared/auth/provider";
 
 import { categoryOf } from "@/shared/food-categories";
 import { HowToGetThere } from "./how-to-get-there";
 
 export function RestaurantDetailScreen({ id }: { id: string }) {
     const { m } = useI18n();
+    const { user } = useAuth();
+    const utils = trpc.useUtils();
     const detail = trpc.restaurants.byId.useQuery({ id });
+    const ratingSummary = trpc.ratings.summary.useQuery({ restauranteId: id });
+    const myRating = trpc.ratings.my.useQuery(
+        { restauranteId: id },
+        { enabled: !!user },
+    );
+    const reviewsQuery = trpc.reviews.list.useQuery({ restauranteId: id });
+    const [reviewText, setReviewText] = useState("");
+    const [reviewStatus, setReviewStatus] = useState<{ ok: boolean; text: string } | null>(null);
+    const setRating = trpc.ratings.set.useMutation({
+        onSuccess: () => {
+            void utils.ratings.summary.invalidate({ restauranteId: id });
+            void utils.ratings.my.invalidate({ restauranteId: id });
+        },
+    });
+    const createReview = trpc.reviews.create.useMutation({
+        onSuccess: () => {
+            setReviewStatus({ ok: true, text: m.review?.sent ?? "Reseña publicada" });
+            setReviewText("");
+            void utils.reviews.list.invalidate({ restauranteId: id });
+        },
+        onError: (e) => {
+            setReviewStatus({ ok: false, text: e.message || (m.review?.error ?? "No se pudo publicar") });
+        },
+    });
     const [showReport, setShowReport] = useState(false);
     const [motivo, setMotivo] = useState("");
     const [reportStatus, setReportStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -50,23 +77,86 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
 
     return (
         <main className="min-h-dvh bg-[#f6e7cc] px-4 pb-12 pt-5 text-[#2b1a10]">
-            <Link href="/" className="text-xs font-medium text-[#b45309]">
-                ← {m.detail.back}
-            </Link>
+            <div className="mx-auto max-w-lg">
+                <Link
+                    href="/"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#b45309] underline decoration-transparent hover:decoration-current"
+                >
+                    ← {m.detail.back}
+                </Link>
 
-            <p className="mt-5 text-[11px] uppercase tracking-wide text-[#3b2a1c]/65">
-                {m.detail.title}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold leading-tight">{restaurant.name}</h1>
-            <p className="mt-1 text-sm text-[#b45309]">{category}</p>
-            {restaurant.verified && (
-                <span className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-[#1b5e20]/15 px-2 py-1 text-xs font-semibold text-[#1b5e20]">
-                    ✓ {m.detail.verified}
-                </span>
-            )}
-            {cuisines && <p className="mt-1 text-xs text-[#3b2a1c]/65">{cuisines}</p>}
+                <header className="mt-5 rounded-2xl bg-[#f2dfbe] p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">
+                        {m.detail.title}
+                    </p>
+                    <h1 className="mt-1 text-2xl font-semibold leading-tight text-[#2b1a10]">{restaurant.name}</h1>
+                    <p className="mt-1 text-sm font-medium text-[#b45309]">{category}</p>
+                    {restaurant.verified && (
+                        <span className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-[#1b5e20]/15 px-2 py-1 text-xs font-semibold text-[#1b5e20]">
+                            ✓ {m.detail.verified}
+                        </span>
+                    )}
+                    {cuisines && <p className="mt-2 text-xs text-[#3b2a1c]/65">{cuisines}</p>}
+                </header>
 
             <section className="mt-5 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
+                <p className="text-[11px] uppercase tracking-wide text-[#3b2a1c]/65">
+                    {m.rating?.title ?? "Calificación"}
+                </p>
+                {ratingSummary.isPending && (
+                    <p className="mt-1 text-xs text-[#3b2a1c]/65">{m.detail.loading}</p>
+                )}
+                {ratingSummary.isSuccess && (
+                    <div className="mt-1">
+                        {ratingSummary.data.promedio != null ? (
+                            <p className="text-[#3b2a1c]/90">
+                                <span className="text-lg font-semibold text-[#b45309]">
+                                    ★ {ratingSummary.data.promedio.toFixed(1)}
+                                </span>{" "}
+                                <span className="text-xs text-[#3b2a1c]/65">
+                                    ({ratingSummary.data.cantidad} {ratingSummary.data.cantidad === 1 ? "calificación" : "calificaciones"})
+                                </span>
+                            </p>
+                        ) : (
+                            <p className="text-xs text-[#3b2a1c]/65">{m.rating?.none ?? "Sin calificaciones"}</p>
+                        )}
+                    </div>
+                )}
+                {user && (
+                    <div className="mt-3">
+                        {myRating.data?.valor ? (
+                            <p className="mb-2 text-xs text-[#3b2a1c]/70">
+                                {m.rating?.yourRating ?? "Tu calificación"}: <span className="font-semibold">{myRating.data.valor} ★</span>
+                            </p>
+                        ) : null}
+                        <p className="mb-1 text-[11px] text-[#3b2a1c]/60">
+                            {myRating.data?.valor ? (m.rating?.change ?? "Cambiar calificación") : (m.rating?.ratePrompt ?? "Califica este lugar")}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            {[1, 2, 3, 4, 5].map((v) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    disabled={setRating.isPending}
+                                    onClick={() => setRating.mutate({ restauranteId: id, valor: v })}
+                                    className={`min-w-[2.5rem] rounded-full px-3 py-2 text-sm font-semibold transition-colors ${
+                                        myRating.data?.valor === v
+                                            ? "bg-[#b45309] text-white"
+                                            : "border border-[#b45309]/40 bg-white/60 text-[#b45309] hover:bg-[#b45309]/10"
+                                    } disabled:opacity-50`}
+                                    aria-label={`${m.rating?.sendRating ?? "Enviar calificación"}: ${v}`}
+                                >
+                                    {v} ★
+                                </button>
+                            ))}
+                        </div>
+                        <p className="mt-2 text-[11px] text-[#3b2a1c]/50">{m.rating?.sendRating ?? "Enviar calificación"}</p>
+                    </div>
+                )}
+                {!user && <p className="mt-2 text-xs text-[#3b2a1c]/65">{m.account.signInPrompt}</p>}
+            </section>
+
+            <section className="mt-3 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
                 {hasContact ? (
                     <dl className="space-y-3">
                         {restaurant.address && (
@@ -113,12 +203,72 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
             </section>
 
             <section className="mt-3 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
-                <p className="text-[11px] uppercase tracking-wide text-[#3b2a1c]/65">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">
                     {m.detail.hours}
                 </p>
                 <p className="mt-1 text-[#3b2a1c]/80">
                     {restaurant.hasHours ? m.detail.hoursAvailable : m.detail.hoursUnavailable}
                 </p>
+            </section>
+
+            <section className="mt-3 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">
+                    {m.review?.title ?? "Reseñas"}
+                </p>
+                <p className="mt-1 text-xs text-[#3b2a1c]/60">
+                    {m.review?.hint ?? "Opiniones de la comunidad (no afectan el ranking)."}
+                </p>
+                {reviewsQuery.isPending && <p className="mt-2 text-xs text-[#3b2a1c]/65">{m.detail.loading}</p>}
+                {reviewsQuery.isSuccess && reviewsQuery.data.length === 0 && (
+                    <p className="mt-2 text-xs text-[#3b2a1c]/60">{m.review?.empty ?? "Aún no hay reseñas."}</p>
+                )}
+                {reviewsQuery.isSuccess && reviewsQuery.data.length > 0 && (
+                    <ul className="mt-3 space-y-2">
+                        {reviewsQuery.data.map((r) => (
+                            <li key={r.id} className="rounded-xl bg-white/60 p-3 text-xs text-[#3b2a1c]/85">
+                                <p className="whitespace-pre-wrap">{r.texto}</p>
+                                <p className="mt-1 text-[10px] text-[#3b2a1c]/45">
+                                    {new Date(r.creado_en).toLocaleDateString()}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {user ? (
+                    <div className="mt-3 space-y-2 border-t border-[#b45309]/15 pt-3">
+                        <label className="block text-xs text-[#3b2a1c]/70">
+                            {m.review?.label ?? "Tu reseña (10–1000 caracteres)"}
+                            <textarea
+                                value={reviewText}
+                                onChange={(e) => {
+                                    setReviewText(e.target.value);
+                                    setReviewStatus(null);
+                                }}
+                                rows={3}
+                                maxLength={1000}
+                                placeholder={m.review?.placeholder ?? "Cuéntale a la comunidad cómo te fue…"}
+                                className="mt-1 w-full rounded-xl border border-[#b45309]/25 bg-white/90 px-3 py-2 text-sm text-[#2b1a10] outline-none placeholder:text-[#3b2a1c]/40 focus:border-[#b45309]/60 focus:ring-2 focus:ring-[#b45309]/20"
+                            />
+                        </label>
+                        {reviewStatus && (
+                            <p className={`text-xs ${reviewStatus.ok ? "text-[#166534]" : "text-[#b91c1c]"}`}>
+                                {reviewStatus.text}
+                            </p>
+                        )}
+                        <button
+                            type="button"
+                            disabled={reviewText.trim().length < 10 || createReview.isPending}
+                            onClick={() =>
+                                createReview.mutate({ restauranteId: id, texto: reviewText })
+                            }
+                            className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8] disabled:opacity-50"
+                        >
+                            {createReview.isPending ? "..." : (m.review?.submit ?? "Publicar reseña")}
+                        </button>
+                    </div>
+                ) : (
+                    <p className="mt-3 text-xs text-[#3b2a1c]/65">{m.account.signInPrompt}</p>
+                )}
             </section>
 
             <HowToGetThere name={restaurant.name} lat={restaurant.lat} lng={restaurant.lng} />
@@ -130,7 +280,7 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                         setShowReport((v) => !v);
                         setReportStatus(null);
                     }}
-                    className="text-xs font-semibold text-[#b45309] underline"
+                    className="text-xs font-semibold text-[#b45309] underline decoration-transparent hover:decoration-current"
                 >
                     {m.report.button}
                 </button>
@@ -144,7 +294,7 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                                 rows={3}
                                 maxLength={500}
                                 placeholder={m.report.placeholder}
-                                className="mt-1 w-full rounded-xl border border-[#b45309]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#b45309]/60"
+                                className="mt-1 w-full rounded-xl border border-[#b45309]/25 bg-white/90 px-3 py-2 text-sm text-[#2b1a10] outline-none placeholder:text-[#3b2a1c]/40 focus:border-[#b45309]/60 focus:ring-2 focus:ring-[#b45309]/20"
                             />
                         </label>
                         {reportStatus && (
@@ -156,13 +306,14 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                             type="button"
                             disabled={motivo.trim().length < 5 || report.isPending}
                             onClick={() => report.mutate({ restaurantId: id, motivo: motivo.trim() })}
-                            className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                            className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8] disabled:opacity-50"
                         >
                             {report.isPending ? "..." : m.report.send}
                         </button>
                     </div>
                 )}
             </section>
+            </div>
         </main>
     );
 }

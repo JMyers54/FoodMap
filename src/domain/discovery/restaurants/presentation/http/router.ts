@@ -9,6 +9,7 @@ import {
 } from "../../business/create-restaurant";
 import { getRestaurantDetail } from "../../business/restaurant-detail";
 import { listNearbyRestaurants } from "../../business/nearby-restaurants";
+import { listTopRatedRestaurants } from "../../business/top-rated-restaurants";
 
 import { protectedProcedure, publicProcedure, router } from "@/shared/trpc/init";
 
@@ -32,7 +33,15 @@ export const restaurantsRouter = router({
         .input(z.object({ id: z.uuid() }))
         .query(({ input }) => getRestaurantDetail(input.id)),
 
-    /** Alta de usuario: pendiente de moderación; el administrador verifica. */
+    ranking: publicProcedure
+        .input(
+            z.object({
+                limit: z.number().int().min(1).max(50).default(20),
+                type: z.enum(RESTAURANT_TYPES).optional(),
+            }),
+        )
+        .query(({ input }) => listTopRatedRestaurants(input)),
+
     create: protectedProcedure
         .input(createRestaurantSchema)
         .mutation(async ({ ctx, input }) => {
@@ -48,15 +57,4 @@ export const restaurantsRouter = router({
                 throw error;
             }
         }),
-
-    ping: publicProcedure
-        .input(
-            z.object({
-                message: z.string().min(1),
-            }),
-        )
-        .query(({ input }) => ({
-            message: input.message,
-            at: new Date().toISOString(),
-        })),
 });
