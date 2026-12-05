@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -18,12 +19,14 @@ export function LoginScreen() {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
 
-    const t = (key: string) => (m.auth as unknown as Record<string, string>)[key] ?? m.auth.error;
+    const t = (key: string) =>
+        (m.auth as unknown as Record<string, string>)[key] ?? m.auth.error;
 
     const submit = async (event: FormEvent) => {
         event.preventDefault();
         setBusy(true);
         setMessage(null);
+
         try {
             const result =
                 mode === "signIn"
@@ -31,6 +34,7 @@ export function LoginScreen() {
                     : mode === "signUp"
                       ? await signUp(email, password)
                       : await recover(email);
+
             if (result) setMessage(t(result));
             else if (mode === "recover") setMessage(t("recoverSent"));
         } finally {
@@ -47,8 +51,18 @@ export function LoginScreen() {
                 <div className="flex justify-end">
                     <LanguageSwitcher />
                 </div>
-                <h1 className="mt-2 text-2xl font-semibold">{m.auth.title}</h1>
-                <p className="mt-1 text-xs text-[#3b2a1c]/70">{m.auth.subtitle}</p>
+
+                <h1 className="mt-2 text-2xl font-semibold">
+                    {mode === "signUp"
+                        ? m.auth.signUp
+                        : mode === "recover"
+                          ? m.auth.forgot
+                          : m.auth.title}
+                </h1>
+
+                <p className="mt-1 text-xs text-[#3b2a1c]/70">
+                    {m.auth.subtitle}
+                </p>
 
                 <form onSubmit={submit} className="mt-6 space-y-4">
                     <div>
@@ -77,7 +91,9 @@ export function LoginScreen() {
                                 required
                                 minLength={6}
                                 autoComplete={
-                                    mode === "signIn" ? "current-password" : "new-password"
+                                    mode === "signIn"
+                                        ? "current-password"
+                                        : "new-password"
                                 }
                                 value={password}
                                 onChange={(event) => setPassword(event.target.value)}
@@ -87,7 +103,10 @@ export function LoginScreen() {
                     )}
 
                     {message && (
-                        <p role="status" className="rounded-xl bg-[#f2dfbe] px-3 py-2 text-xs">
+                        <p
+                            role="status"
+                            className="rounded-xl bg-[#f2dfbe] px-3 py-2 text-xs"
+                        >
                             {message}
                         </p>
                     )}
@@ -118,6 +137,7 @@ export function LoginScreen() {
                     >
                         {mode === "signIn" ? m.auth.toSignUp : m.auth.toSignIn}
                     </button>
+
                     {mode !== "recover" && (
                         <button
                             type="button"
