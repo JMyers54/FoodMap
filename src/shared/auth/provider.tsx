@@ -4,22 +4,25 @@ import type { User } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { OFFLINE_CACHE } from "@/shared/offline/cache";
+import { clearOfflineDatabase } from "@/shared/offline/db";
 
 import { supabase } from "./client";
 
 /** Los datos guardados pertenecen a una sesión: nunca se comparten entre cuentas. */
 async function clearOfflineCache() {
-    if (typeof caches === "undefined") return;
     try {
-        await caches.delete(OFFLINE_CACHE);
+        if (typeof caches !== "undefined") await caches.delete(OFFLINE_CACHE);
+        await clearOfflineDatabase();
     } catch {
-        // Modo privado o navegador sin Cache Storage: la app sigue funcionando en línea.
+        // Modo privado o navegador sin almacenamiento: la app sigue funcionando en línea.
     }
 }
 
 type AuthValue = {
     user: User | null;
     loading: boolean;
+    /** Aviso de éxito que debe verse aunque el alta de cuenta ya haya iniciado sesión. */
+    notice: string | null;
     signIn: (email: string, password: string) => Promise<string | null>;
     signUp: (email: string, password: string) => Promise<string | null>;
     recover: (email: string) => Promise<string | null>;
@@ -54,6 +57,13 @@ function messageOf(error: unknown): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
+    const [notice, setNotice] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!notice) return;
+        const timer = setTimeout(() => setNotice(null), 8_000);
+        return () => clearTimeout(timer);
+    }, [notice]);
 
     useEffect(() => {
         let active = true;
@@ -115,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const value: AuthValue = {
         user,
         loading,
+        notice,
         signIn: async (email, password) => {
             const { error } = await withTimeout(
                 supabase.auth.signInWithPassword({ email, password }),
@@ -124,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return null;
         },
         signUp: async (email, password) => {
-            const { data, error } = await withTimeout(
+            const { error } = await withTimeout(
                 supabase.auth.signUp({
                     email,
                     password,
@@ -133,8 +144,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             );
             if (error) return messageOf(error);
             await clearOfflineCache();
-            // Sin sesión activa hace falta confirmar el correo antes de entrar.
-            return data.session ? null : "checkEmail";
+            // Aviso global: con o sin sesión, el alta se ha registrado correctamente.
+            setNotice("signUpSuccess");
+            return null;
         },
         recover: async (email) => {
             const { error } = await withTimeout(

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { trpc } from "@/app/trpc";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
 
-import { CATEGORY_KEYS } from "./category-key";
+import { categoryOf } from "@/shared/food-categories";
 import { HowToGetThere } from "./how-to-get-there";
 
 export function RestaurantDetailScreen({ id }: { id: string }) {
@@ -41,7 +41,7 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
     }
 
     const restaurant = detail.data;
-    const category = m.categories[CATEGORY_KEYS[restaurant.type] ?? "restaurant"];
+    const category = m.categories[categoryOf(restaurant)];
     const cuisines = restaurant.cuisines.filter(Boolean).join(", ");
     const websiteHref = restaurant.website?.startsWith("http")
         ? restaurant.website

@@ -84,12 +84,13 @@ function requestJson(url: URL): Promise<NominatimItem[]> {
 
 const FOOD_TYPES: Record<string, string> = {
     restaurant: "restaurant",
-    cafe: "cafe",
-    coffee_shop: "cafe",
+    // Solo categorías de comida: cafés y bares se tratan como restaurantes.
+    cafe: "restaurant",
+    coffee_shop: "restaurant",
     fast_food: "fast_food",
     fast_food_restaurant: "fast_food",
-    bar: "bar",
-    pub: "bar",
+    bar: "restaurant",
+    pub: "restaurant",
 };
 
 function descriptionOf(item: NominatimItem): string {

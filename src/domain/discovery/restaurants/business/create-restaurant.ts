@@ -2,9 +2,12 @@ import "server-only";
 
 import { z } from "zod";
 
+import { FOOD_CATEGORIES } from "@/shared/food-categories";
+
 import { getPool } from "../data/sources/postgis/client";
 
-export const RESTAURANT_TYPES = ["restaurant", "cafe", "fast_food", "bar"] as const;
+/** Categorías de comida permitidas al dar de alta un restaurante. */
+export const RESTAURANT_TYPES = FOOD_CATEGORIES;
 
 export const createRestaurantSchema = z.object({
     nombre: z.string().trim().min(2).max(120),
@@ -24,12 +27,6 @@ export class DuplicateRestaurantError extends Error {
     }
 }
 
-export class NotFoundInSourcesError extends Error {
-    constructor() {
-        super("No encontramos este lugar en nuestras fuentes cercanas (OSM/Overture). Verifica el nombre y la ubicación.");
-    }
-}
-
 const CAICEDONIA_BOUNDS = { minLat: 4.29, maxLat: 4.381, minLng: -75.872, maxLng: -75.781 };
 
 function isInsideCaicedonia(lat: number, lng: number): boolean {
@@ -39,7 +36,7 @@ function isInsideCaicedonia(lat: number, lng: number): boolean {
 
 /**
  * Alta de usuario (F3-03/F3-10): entra como `pendiente`, sin verificar, y queda
- * sujeta a moderación manual. F3-04 verifica geocerca y existencia en fuentes.
+ * sujeta a moderación manual del administrador, quien confirma la información.
  */
 export async function createRestaurant(
     input: CreateRestaurantInput,
@@ -48,22 +45,9 @@ export async function createRestaurant(
     const pool = getPool();
     const point = "ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography";
 
-    // F3-04: geocerca backend
     if (!isInsideCaicedonia(input.lat, input.lng)) {
         throw new Error("La ubicación está fuera del área de Caicedonia.");
     }
-
-    // F3-04: verificar existencia en otra fuente (OSM/Overture) cerca
-    const sourceMatch = await pool.query(
-        `select id from public.restaurante
-         where estado = 'aprobado'
-           and fuente in ('osm', 'overture')
-           and st_dwithin(ubicacion, ${point}, 100)
-           and extensions.similarity(nombre, $3) > 0.35
-         limit 1`,
-        [input.lng, input.lat, input.nombre],
-    );
-    if (!sourceMatch.rowCount) throw new NotFoundInSourcesError();
 
     const duplicate = await pool.query(
         `select id from public.restaurante

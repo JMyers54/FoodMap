@@ -99,7 +99,7 @@ export function RestaurantCreator() {
                     >
                         {RESTAURANT_TYPES.map((type) => (
                             <option key={type.value} value={type.value}>
-                                {m.admin.types[type.value as keyof typeof m.admin.types] ?? type.label}
+                                {m.categories[type.key]}
                             </option>
                         ))}
                     </select>

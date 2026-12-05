@@ -1,3 +1,5 @@
+import { FOOD_CATEGORIES } from "@/shared/food-categories";
+
 /** Tipos compartidos por las pestañas de administración de restaurantes. */
 
 export type AdminRestaurantRow = {
@@ -13,19 +15,8 @@ export type AdminRestaurantRow = {
     ubicacion_corregida_en: string | null;
 };
 
-export const TYPE_LABELS: Record<string, string> = {
-    restaurant: "Restaurante",
-    cafe: "Café",
-    fast_food: "Comida rápida",
-    bar: "Bar",
-};
-
-export const RESTAURANT_TYPES = [
-    { value: "restaurant", label: "Restaurante" },
-    { value: "cafe", label: "Café" },
-    { value: "fast_food", label: "Comida rápida" },
-    { value: "bar", label: "Bar" },
-] as const;
+/** Solo categorías de comida: ni cafés ni bares como tipo seleccionable. */
+export const RESTAURANT_TYPES = FOOD_CATEGORIES.map((value) => ({ value, key: value }));
 
 /** Centro aproximado de Caicedonia, usado como punto inicial del mini mapa. */
 export const CAICEDONIA_CENTER = { lat: 4.3354479, lng: -75.826652 };

@@ -16,6 +16,6 @@ export type PlaceResult = {
     description: string;
     lat: number;
     lng: number;
-    /** 'restaurant' | 'cafe' | 'fast_food' | 'bar' | 'place' */
+    /** Categorías de comida de restaurante o 'place' (ver shared/food-categories). */
     kind: string;
 };

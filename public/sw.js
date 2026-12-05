@@ -6,7 +6,8 @@
  */
 const CACHE = "foodmap-offline-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/sw.js"];
-const MAX_ENTRIES = 200;
+// Suficiente para el app shell, chunks y las teselas de una zona (F4-05).
+const MAX_ENTRIES = 600;
 
 self.addEventListener("install", (event) => {
     event.waitUntil(
@@ -37,7 +38,10 @@ async function put(request, response) {
     const cache = await caches.open(CACHE);
     await cache.put(request, response.clone());
     const keys = await cache.keys();
-    if (keys.length > MAX_ENTRIES) await cache.delete(keys[0]);
+    if (keys.length > MAX_ENTRIES) {
+        const evictable = keys.filter((key) => !SHELL.includes(new URL(key.url).pathname));
+        await cache.delete(evictable[0] ?? keys[0]);
+    }
 }
 
 async function networkFirst(request, asset = false) {

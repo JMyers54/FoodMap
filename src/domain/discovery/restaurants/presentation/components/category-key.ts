@@ -1,8 +1,2 @@
-import type { Messages } from "@/shared/i18n/messages/es";
-
-export const CATEGORY_KEYS: Record<string, keyof Messages["categories"]> = {
-    restaurant: "restaurant",
-    cafe: "cafe",
-    fast_food: "fastFood",
-    bar: "bar",
-};
+/** Compatibilidad: la definición única vive en `shared/food-categories`. */
+export * from "@/shared/food-categories";

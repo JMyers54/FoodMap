@@ -4,8 +4,27 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 
 import { useAuth } from "@/shared/auth/provider";
 import { OFFLINE_CACHE } from "@/shared/offline/cache";
+import {
+    deleteZone,
+    getProgress,
+    listZones,
+    saveProgress,
+    saveZone,
+    storeRestaurants,
+    zoneIdOf,
+    zoneRestaurants,
+    type DownloadProgress,
+    type OfflineRestaurant,
+    type OfflineZone,
+} from "@/shared/offline/db";
+import { prefetchZoneTiles } from "@/shared/offline/tiles";
+import {
+    downloadBlockedReason,
+    loadPreferences,
+    savePreferences,
+    type OfflinePreferences,
+} from "@/shared/offline/preferences";
 import { LanguageSwitcher } from "@/shared/i18n/presentation/language-switcher";
-import type { Messages } from "@/shared/i18n/messages/es";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
 import { trpc } from "@/app/trpc";
 
@@ -13,7 +32,8 @@ import { useGeolocation } from "@domain/location/gps/provider/geolocation-contex
 import { MapView } from "@domain/location/map/render/map-view";
 import { ROUTE_MODES, type RouteMode } from "@domain/navigation/routes/schema";
 
-import { CATEGORY_KEYS } from "../components/category-key";
+import { categoryOf, FOOD_CATEGORIES, type FoodCategory } from "@/shared/food-categories";
+
 import { RestaurantCard } from "../components/restaurant-card";
 
 type NearbyRestaurant = {
@@ -26,22 +46,22 @@ type NearbyRestaurant = {
     distanceM: number;
 };
 
-type RestaurantType = "restaurant" | "cafe" | "fast_food" | "bar";
+type RestaurantType = FoodCategory;
 
 type DrawerOption = "account" | "add" | "favorites" | "offline" | "ranking" | null;
 
 const FIELD_CLASS =
     "mt-1 w-full rounded-xl border border-[#b45309]/30 bg-[#fbf1df]/80 px-3 py-2 text-sm text-[#2b1a10] outline-none focus:ring-2 focus:ring-[#b45309]/50";
 
+/** F4-08: las zonas sin uso durante un mes se descartan automáticamente. */
+const OFFLINE_ZONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** ~100 m: evita pedir una ruta nueva con cada fix del GPS (la clave de la query cambia). */
 const routeGrid = (value: number) => Math.round(value * 1_000) / 1_000;
 
-const FILTER_TYPES: { value: RestaurantType; key: keyof Messages["categories"] }[] = [
-    { value: "restaurant", key: "restaurant" },
-    { value: "cafe", key: "cafe" },
-    { value: "fast_food", key: "fastFood" },
-    { value: "bar", key: "bar" },
-];
+const FILTER_TYPES: { value: RestaurantType; key: RestaurantType }[] = FOOD_CATEGORIES.map(
+    (value) => ({ value, key: value }),
+);
 
 function SearchIcon() {
     return (
@@ -125,9 +145,7 @@ function chipClass(active: boolean) {
 }
 
 function asRestaurantType(kind: string): RestaurantType {
-    return (["cafe", "fast_food", "bar"] as string[]).includes(kind)
-        ? (kind as RestaurantType)
-        : "restaurant";
+    return categoryOf({ type: kind });
 }
 
 /** F2-06: espera a que el usuario deje de escribir antes de consultar Nominatim. */
@@ -168,6 +186,25 @@ export function HomeScreen() {
         typeof navigator === "undefined" ? true : navigator.onLine,
     );
     const [offlineMessage, setOfflineMessage] = useState<string | null>(null);
+    const [selectionZone, setSelectionZone] = useState<{
+        lat: number;
+        lng: number;
+        radiusM: number;
+    } | null>(null);
+    const [selectingZone, setSelectingZone] = useState(false);
+    const [savedZone, setSavedZone] = useState<OfflineZone | null>(null);
+    const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+    const [downloading, setDownloading] = useState(false);
+    const [tileProgress, setTileProgress] = useState<{
+        done: number;
+        total: number;
+    } | null>(null);
+    const [preferences, setPreferences] = useState<OfflinePreferences>(() =>
+        loadPreferences(),
+    );
+    const [zones, setZones] = useState<OfflineZone[]>([]);
+    const [storageMb, setStorageMb] = useState<number | null>(null);
+    const [offlineRestaurants, setOfflineRestaurants] = useState<OfflineRestaurant[]>([]);
     const [searchText, setSearchText] = useState("");
     const [searchFocus, setSearchFocus] = useState<{
         id: string;
@@ -195,6 +232,48 @@ export function HomeScreen() {
             window.removeEventListener("offline", goOffline);
         };
     }, []);
+
+    // F4-08: zonas vigentes, tamaño aproximado y expiración por TTL.
+    const loadOfflineState = useCallback(async (): Promise<OfflineZone[]> => {
+        let fresh: OfflineZone[] = [];
+        try {
+            const all = await listZones();
+            const expired = all.filter((zone) => Date.now() - zone.updatedAt > OFFLINE_ZONE_TTL_MS);
+            await Promise.all(expired.map((zone) => deleteZone(zone.id)));
+            fresh = all.filter((zone) => !expired.some((item) => item.id === zone.id));
+            setZones(fresh);
+        } catch {
+            setZones([]);
+        }
+        try {
+            const estimate = await navigator.storage?.estimate?.();
+            setStorageMb(estimate?.usage ? Math.round(estimate.usage / 1024 / 1024) : 0);
+        } catch {
+            setStorageMb(null);
+        }
+        return fresh;
+    }, []);
+
+    // F4-03/F4-02: recuperar la última zona y su descarga al volver a abrir la app.
+    useEffect(() => {
+        let active = true;
+        void (async () => {
+            try {
+                const fresh = await loadOfflineState();
+                const zone = fresh[0];
+                if (!active || !zone) return;
+                setSavedZone(zone);
+                setSelectionZone({ lat: zone.lat, lng: zone.lng, radiusM: zone.radiusM });
+                setDownloadProgress(await getProgress(zone.id));
+                setOfflineRestaurants(await zoneRestaurants(zone.id));
+            } catch {
+                // Sin IndexedDB (modo privado) la app sigue funcionando con red.
+            }
+        })();
+        return () => {
+            active = false;
+        };
+    }, [loadOfflineState]);
 
     useEffect(() => {
         if (!filtersOpen && !optionsOpen) return;
@@ -284,7 +363,7 @@ export function HomeScreen() {
 
     const utils = trpc.useUtils();
     // Los favoritos se cargan con la sesión para que el corazón de cada tarjeta refleje el estado.
-    const favorites = trpc.favorites.list.useQuery(undefined, { retry: 1 });
+    const favorites = trpc.favorites.list.useQuery(undefined, { enabled: !!user, retry: 1 });
     const addFavorite = trpc.favorites.add.useMutation({
         onSuccess: () => void utils.favorites.list.invalidate(),
     });
@@ -323,32 +402,40 @@ export function HomeScreen() {
             locale,
             limit: 5,
         },
-        { enabled: filtersOpen && debouncedQuery.length >= 3, retry: 1 },
+        { enabled: online && filtersOpen && debouncedQuery.length >= 3, retry: 1 },
+    );
+
+    // Sin red se muestran los restaurantes guardados en IndexedDB para la zona activa.
+    const sourceRestaurants = useMemo(
+        () => (online ? (nearby.data ?? []) : offlineRestaurants),
+        [online, nearby.data, offlineRestaurants],
     );
 
     const availableCuisines = useMemo(
         () =>
             Array.from(
                 new Set(
-                    (nearby.data ?? []).flatMap((restaurant) =>
+                    sourceRestaurants.flatMap((restaurant) =>
                         restaurant.cuisines.filter(Boolean),
                     ),
                 ),
             )
                 .sort((a, b) => a.localeCompare(b))
                 .slice(0, 10),
-        [nearby.data],
+        [sourceRestaurants],
     );
 
     const visibleRestaurants = useMemo(() => {
-        const filtered = (nearby.data ?? []).filter(
+        const text = searchText.trim().toLocaleLowerCase(locale);
+        const filtered = sourceRestaurants.filter(
             (restaurant) =>
-                (types.length === 0 || types.includes(restaurant.type as RestaurantType)) &&
+                (types.length === 0 || types.includes(categoryOf(restaurant))) &&
                 (cuisines.length === 0 ||
-                    cuisines.some((cuisine) => restaurant.cuisines.includes(cuisine))),
+                    cuisines.some((cuisine) => restaurant.cuisines.includes(cuisine))) &&
+                (text.length < 2 || restaurant.name.toLocaleLowerCase(locale).includes(text)),
         );
         return filtered.slice(0, 10);
-    }, [nearby.data, types, cuisines]);
+    }, [sourceRestaurants, types, cuisines, searchText, locale]);
 
     const positionLat = queryPosition?.lat ?? 0;
     const positionLng = queryPosition?.lng ?? 0;
@@ -494,6 +581,10 @@ export function HomeScreen() {
     const { mutate: removeFavoriteMutate } = removeFavorite;
     const toggleFavorite = useCallback(
         (restaurant: NearbyRestaurant) => {
+            if (!user) {
+                setFavoriteError(true);
+                return;
+            }
             const wasFavorite = favoriteIds.has(restaurant.id);
             setFavoriteError(false);
             setOptimisticFavoriteIds((current) => {
@@ -511,7 +602,7 @@ export function HomeScreen() {
             if (wasFavorite) removeFavoriteMutate(input, { onError });
             else addFavoriteMutate(input, { onError });
         },
-        [favoriteIds, addFavoriteMutate, removeFavoriteMutate, revertFavorite],
+        [user, favoriteIds, addFavoriteMutate, removeFavoriteMutate, revertFavorite],
     );
 
     const openFavorite = (favorite: {
@@ -557,21 +648,124 @@ export function HomeScreen() {
         });
     };
 
-    // Guardar el área actual = pedir los datos con radio mayor para que el service worker
-    // los guarde en caché y la app pueda abrirlos sin red.
-    const saveOfflineArea = async () => {
-        if (!queryPoint) return;
+    // F4-02: descarga por lotes, reanudable, con progreso guardado en IndexedDB.
+    const downloadZone = async () => {
+        const point = selectionZone ?? (queryPoint ? { ...queryPoint, radiusM: 500 } : null);
+        if (!point || downloading) return;
+
+        const blocked = await downloadBlockedReason(preferences);
+        if (blocked) {
+            setOfflineMessage(blocked);
+            return;
+        }
+
+        const id = zoneIdOf(point);
+        const batchSize = 50;
+        const maxRestaurants = 500;
+        let done = 0;
+        setDownloading(true);
         setOfflineMessage(null);
+
         try {
-            await utils.restaurants.nearby.fetch({
-                lat: queryPoint.lat,
-                lng: queryPoint.lng,
-                radiusM: 500,
-                limit: 50,
-            });
-            const cache = await caches.open(OFFLINE_CACHE);
-            await Promise.all([cache.add("/"), cache.add("/sw.js")]);
+            const previous = await getProgress(id);
+            if (previous?.status === "done" && !selectionZone) {
+                // Ya descargada; mostrar estado actual
+                const existing = await zoneRestaurants(id);
+                setOfflineRestaurants(existing);
+                setSavedZone({ ...point, id, updatedAt: previous.updatedAt });
+                setDownloadProgress(previous);
+                setOfflineMessage("alreadyDownloaded");
+                setDownloading(false);
+                return;
+            }
+            const resuming = previous?.status === "paused" || previous?.status === "error";
+            const existing = resuming ? await zoneRestaurants(id) : [];
+            const seen = new Set(existing.map((restaurant) => restaurant.id));
+            let collected = existing;
+            done = resuming ? previous.done : 0;
+
+            await saveZone({ ...point, id, updatedAt: Date.now() });
+
+            while (done < maxRestaurants) {
+                if (typeof navigator !== "undefined" && !navigator.onLine) {
+                    throw new Error("offline");
+                }
+                const batch = await utils.restaurants.nearby.fetch({
+                    ...point,
+                    limit: batchSize,
+                    offset: done,
+                });
+                const fresh = batch.filter((restaurant) => !seen.has(restaurant.id));
+                for (const restaurant of fresh) seen.add(restaurant.id);
+                await storeRestaurants(
+                    id,
+                    fresh.map((restaurant) => ({
+                        ...restaurant,
+                        cuisines: restaurant.cuisines ?? [],
+                    })),
+                );
+                collected = [...collected, ...fresh];
+                done += batch.length;
+
+                const finished = batch.length < batchSize || done >= maxRestaurants;
+                const progress: DownloadProgress = {
+                    zoneId: id,
+                    done,
+                    total: finished ? done : null,
+                    status: finished ? "done" : "downloading",
+                    updatedAt: Date.now(),
+                };
+                await saveProgress(progress);
+                setDownloadProgress(progress);
+                if (finished) break;
+            }
+
+            const zone = { ...point, id, updatedAt: Date.now() };
+            await saveZone(zone);
+            setSavedZone(zone);
+            setOfflineRestaurants(collected);
+            if (typeof caches !== "undefined") {
+                const cache = await caches.open(OFFLINE_CACHE);
+                await Promise.all([cache.add("/"), cache.add("/sw.js")]);
+            }
+            // F4-05: las teselas de la zona se piden por el proxy y el SW las guarda.
+            try {
+                await prefetchZoneTiles(point, (tilesDone, tilesTotal) => {
+                    setTileProgress({ done: tilesDone, total: tilesTotal });
+                });
+            } catch {
+                // Si falla el estilo, el mapa sigue funcionando con lo que ya haya en caché.
+            } finally {
+                setTileProgress(null);
+            }
+            void loadOfflineState();
             setOfflineMessage("saved");
+        } catch {
+            const progress: DownloadProgress = {
+                zoneId: id,
+                done,
+                total: null,
+                status: "paused",
+                updatedAt: Date.now(),
+            };
+            await saveProgress(progress).catch(() => undefined);
+            setDownloadProgress(progress);
+            setOfflineMessage(navigator.onLine ? "error" : "paused");
+        } finally {
+            setDownloading(false);
+        }
+    };
+
+    const removeZone = async (zone: OfflineZone) => {
+        try {
+            await deleteZone(zone.id);
+            if (savedZone?.id === zone.id) {
+                setSavedZone(null);
+                setSelectionZone(null);
+                setOfflineRestaurants([]);
+                setDownloadProgress(null);
+            }
+            await loadOfflineState();
         } catch {
             setOfflineMessage("error");
         }
@@ -594,6 +788,15 @@ export function HomeScreen() {
                     routePreview={routePreview}
                     focus={searchFocus}
                     destination={destination}
+                    selectionZone={selectionZone}
+                    selecting={selectingZone}
+                    onSelectPoint={(lat, lng) => {
+                        setSelectionZone((current) => ({
+                            lat,
+                            lng,
+                            radiusM: current?.radiusM ?? 500,
+                        }));
+                    }}
                 />
             </div>
 
@@ -686,7 +889,7 @@ export function HomeScreen() {
                                     {m.search.clear}
                                 </button>
                             )}
-                            {debouncedQuery.length >= 3 && (
+                            {online && debouncedQuery.length >= 3 && (
                                 <div className="mt-2 space-y-1">
                                     {placeSearch.isFetching && (
                                         <p className="text-xs text-[#3b2a1c]/65">
@@ -719,6 +922,9 @@ export function HomeScreen() {
                                         </button>
                                     ))}
                                 </div>
+                            )}
+                            {!online && debouncedQuery.length >= 3 && (
+                                <p className="mt-2 text-xs text-[#3b2a1c]/65">{m.search.offlineHint}</p>
                             )}
                         </div>
 
@@ -1145,20 +1351,23 @@ export function HomeScreen() {
 
                             {selectedOption === "favorites" && (
                                 <section className="space-y-2">
-                                    {favorites.isPending && (
+                                    {!user && (
+                                        <p className="text-xs text-black/60">{m.account.signInPrompt}</p>
+                                    )}
+                                    {user && favorites.isPending && (
                                         <p className="text-xs text-black/60">{m.favorites.loading}</p>
                                     )}
-                                    {favorites.isError && (
+                                    {user && favorites.isError && (
                                         <p role="alert" className="text-xs text-[#b91c1c]">
                                             {m.favorites.error}
                                         </p>
                                     )}
-                                    {favorites.isSuccess && favorites.data.length === 0 && (
+                                    {user && favorites.isSuccess && favorites.data.length === 0 && (
                                         <p className="text-xs text-black/60">
                                             {m.account.emptyFavorites}
                                         </p>
                                     )}
-                                    {favorites.data?.map((favorite) => (
+                                    {user && favorites.data?.map((favorite) => (
                                         <div
                                             key={favorite.id}
                                             className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-3"
@@ -1167,9 +1376,7 @@ export function HomeScreen() {
                                                 {favorite.nombre}
                                             </p>
                                             <p className="text-xs text-black/55">
-                                                {m.categories[
-                                                    CATEGORY_KEYS[favorite.tipo] ?? "restaurant"
-                                                ]}
+                                                {m.categories[categoryOf({ type: favorite.tipo })]}
                                             </p>
                                             <button
                                                 type="button"
@@ -1191,21 +1398,212 @@ export function HomeScreen() {
                                     <p className="text-sm text-black/75">
                                         {online ? m.offline.online : m.offline.offline}
                                     </p>
+                                    {selectingZone ? (
+                                        <div className="space-y-2">
+                                            <p role="status" className="text-xs text-[#1d4ed8]">
+                                                {m.offline.tapMap}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectingZone(false)}
+                                                className="rounded-full border border-black/20 px-4 py-2 text-xs font-semibold"
+                                            >
+                                                {m.offline.cancelPick}
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectingZone(true)}
+                                            className="rounded-full border border-[#b45309]/40 px-4 py-2 text-xs font-semibold text-[#b45309]"
+                                        >
+                                            {m.offline.pickZone}
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
-                                        onClick={() => void saveOfflineArea()}
+                                        onClick={() => {
+                                            if (!queryPoint) return;
+                                            setSelectionZone({
+                                                ...queryPoint,
+                                                radiusM: selectionZone?.radiusM ?? 500,
+                                            });
+                                            setSelectingZone(false);
+                                        }}
                                         disabled={!queryPoint}
+                                        className="rounded-full border border-black/20 px-4 py-2 text-xs font-semibold disabled:opacity-50"
+                                    >
+                                        {m.offline.useCurrentPoint}
+                                    </button>
+                                    <label className="block text-xs text-black/70">
+                                        {m.offline.radius}: {selectionZone?.radiusM ?? 500} m
+                                        <input
+                                            type="range"
+                                            min={250}
+                                            max={1000}
+                                            step={50}
+                                            value={selectionZone?.radiusM ?? 500}
+                                            onChange={(event) => {
+                                                const radiusM = Number(event.target.value);
+                                                setSelectionZone((current) =>
+                                                    current
+                                                        ? { ...current, radiusM }
+                                                        : queryPoint
+                                                          ? { ...queryPoint, radiusM }
+                                                          : null,
+                                                );
+                                            }}
+                                            className="mt-2 w-full accent-[#b45309]"
+                                        />
+                                    </label>
+                                    {selectionZone && (
+                                        <>
+                                            <p role="status" className="text-xs text-[#166534]">
+                                                {m.offline.zoneReady}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectionZone(null);
+                                                    setSelectingZone(false);
+                                                }}
+                                                className="rounded-full border border-black/20 px-4 py-2 text-xs font-semibold"
+                                            >
+                                                {m.offline.clearSelection}
+                                            </button>
+                                        </>
+                                    )}
+                                    {savedZone && (
+                                        <p className="text-xs text-black/55">
+                                            {m.offline.savedZone}: {savedZone.radiusM} m
+                                        </p>
+                                    )}
+                                    <div className="space-y-2 rounded-xl bg-white/40 p-3">
+                                        <label className="flex items-center gap-2 text-xs text-black/75">
+                                            <input
+                                                type="checkbox"
+                                                checked={preferences.wifiOnly}
+                                                onChange={(event) => {
+                                                    const next = {
+                                                        ...preferences,
+                                                        wifiOnly: event.target.checked,
+                                                    };
+                                                    setPreferences(next);
+                                                    savePreferences(next);
+                                                }}
+                                                className="accent-[#b45309]"
+                                            />
+                                            {m.offline.wifiOnly}
+                                        </label>
+                                        <label className="flex items-center gap-2 text-xs text-black/75">
+                                            <input
+                                                type="checkbox"
+                                                checked={preferences.chargingOnly}
+                                                onChange={(event) => {
+                                                    const next = {
+                                                        ...preferences,
+                                                        chargingOnly: event.target.checked,
+                                                    };
+                                                    setPreferences(next);
+                                                    savePreferences(next);
+                                                }}
+                                                className="accent-[#b45309]"
+                                            />
+                                            {m.offline.chargingOnly}
+                                        </label>
+                                    </div>
+                                    {tileProgress && (
+                                        <p role="status" className="text-xs text-black/60">
+                                            {m.offline.tiles}: {tileProgress.done} /{" "}
+                                            {tileProgress.total}
+                                        </p>
+                                    )}
+                                    {downloadProgress && downloadProgress.status !== "done" && (
+                                        <div className="space-y-1">
+                                            <p role="status" className="text-xs text-black/60">
+                                                {m.offline.progress}: {downloadProgress.done} /{" "}
+                                                {downloadProgress.total ?? "…"}
+                                            </p>
+                                            <div className="h-2 w-full overflow-hidden rounded-full bg-black/10">
+                                                <div
+                                                    className="h-full rounded-full bg-[#b45309] transition-all"
+                                                    style={{
+                                                        width:
+                                                            downloadProgress.total &&
+                                                            downloadProgress.total > 0
+                                                                ? `${Math.min(100, (downloadProgress.done / downloadProgress.total) * 100)}%`
+                                                                : "100%",
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => void downloadZone()}
+                                        disabled={downloading || (!selectionZone && !queryPoint)}
                                         className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8] disabled:opacity-50"
                                     >
-                                        {m.offline.save}
+                                        {downloading
+                                            ? m.offline.downloading
+                                            : downloadProgress?.status === "paused"
+                                              ? m.offline.resume
+                                              : m.offline.save}
                                     </button>
                                     {offlineMessage && (
                                         <p role="status" className="text-xs text-[#b45309]">
                                             {offlineMessage === "saved"
                                                 ? m.offline.saved
-                                                : m.offline.error}
+                                                : offlineMessage === "alreadyDownloaded"
+                                                  ? m.offline.alreadyDownloaded
+                                                  : offlineMessage === "paused"
+                                                    ? m.offline.paused
+                                                    : offlineMessage === "needWifi"
+                                                      ? m.offline.needWifi
+                                                      : offlineMessage === "needCharging"
+                                                        ? m.offline.needCharging
+                                                        : m.offline.error}
                                         </p>
                                     )}
+                                    <div className="space-y-2 border-t border-black/10 pt-3">
+                                        <p className="text-xs font-semibold uppercase tracking-wide text-black/50">
+                                            {m.offline.storage}
+                                        </p>
+                                        <p className="text-xs text-black/60">
+                                            {m.offline.size}: {storageMb ?? "—"} MB ·{" "}
+                                            {m.offline.ttl}
+                                        </p>
+                                        {zones.length === 0 ? (
+                                            <p className="text-xs text-black/55">
+                                                {m.offline.noZones}
+                                            </p>
+                                        ) : (
+                                            zones.map((zone) => (
+                                                <div
+                                                    key={zone.id}
+                                                    className="flex items-center justify-between gap-2 rounded-xl bg-white/40 px-3 py-2 text-xs"
+                                                >
+                                                    <span className="text-black/70">
+                                                        {m.offline.savedZoneLabel
+                                                            .replace("{radius}", String(zone.radiusM))
+                                                            .replace(
+                                                                "{date}",
+                                                                new Date(zone.updatedAt).toLocaleDateString(
+                                                                    locale,
+                                                                ),
+                                                            )}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void removeZone(zone)}
+                                                        className="font-medium text-[#b45309] underline"
+                                                    >
+                                                        {m.offline.delete}
+                                                    </button>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
                                 </section>
                             )}
 

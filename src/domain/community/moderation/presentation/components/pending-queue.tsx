@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { trpc } from "@/app/trpc";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
+import { categoryOf } from "@/shared/food-categories";
 
 export function PendingQueue() {
     const { m } = useI18n();
@@ -76,7 +77,7 @@ export function PendingQueue() {
                             <div className="min-w-0">
                                 <h2 className="text-base font-semibold">{place.nombre}</h2>
                                 <p className="mt-1 text-xs text-[#3b2a1c]/70">
-                                    {m.admin.types[place.tipo as keyof typeof m.admin.types] ?? place.tipo} · {place.fuente} ·{" "}
+                                    {m.categories[categoryOf({ type: place.tipo })]} · {place.fuente} ·{" "}
                                     {place.creado_en}
                                 </p>
                             </div>

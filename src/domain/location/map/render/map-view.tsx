@@ -35,6 +35,13 @@ export type RoutePreview = {
     to: { lat: number; lng: number };
 };
 
+/** Zona circular elegida para guardar sin conexión (F4-01). */
+export type SelectionZone = {
+    lat: number;
+    lng: number;
+    radiusM: number;
+};
+
 type MapLibreModule = typeof import("maplibre-gl");
 
 const ROUTE_SOURCE_ID = "foodmap-route";
@@ -49,9 +56,16 @@ const TILE_PROXY_PATH = "/api/tiles";
 
 const MARKER_COLORS: Record<string, string> = {
     restaurant: "#f59e0b",
-    cafe: "#34d399",
+    gourmet: "#34d399",
     fast_food: "#fb7185",
-    bar: "#a78bfa",
+    mexican: "#f97316",
+    pizza: "#ef4444",
+    burger: "#d97706",
+    barbecue: "#b45309",
+    empanada: "#eab308",
+    // Legado: cafés y bares comparten color con restaurantes.
+    cafe: "#f59e0b",
+    bar: "#f59e0b",
 };
 
 function popupText(restaurant: MapRestaurant) {
@@ -170,7 +184,7 @@ function syncRoute(map: MapLibreMap, route: MapRoute | null) {
     );
 }
 
-/** Una línea recta y discontinua: feedback inmediato, sin fingir la geometría de OSRM. */
+/** Polígono que representa un círculo en el mapa (F4-01). */
 function circlePolygon(lng: number, lat: number, radiusM: number, points = 64): [number, number][] {
     const coords: [number, number][] = [];
     const earthRadius = 6378137;
@@ -186,6 +200,44 @@ function circlePolygon(lng: number, lat: number, radiusM: number, points = 64): 
     return coords;
 }
 
+function syncSelectionZone(map: MapLibreMap, zone: SelectionZone | null) {
+    const data = {
+        type: "FeatureCollection" as const,
+        features: zone
+            ? [
+                  {
+                      type: "Feature" as const,
+                      properties: {},
+                      geometry: {
+                          type: "Polygon" as const,
+                          coordinates: [circlePolygon(zone.lng, zone.lat, zone.radiusM)],
+                      },
+                  },
+              ]
+            : [],
+    };
+
+    const source = map.getSource(SELECTION_SOURCE_ID);
+    if (!source) {
+        map.addSource(SELECTION_SOURCE_ID, { type: "geojson", data });
+        map.addLayer({
+            id: SELECTION_FILL_LAYER_ID,
+            type: "fill",
+            source: SELECTION_SOURCE_ID,
+            paint: { "fill-color": "#2563eb", "fill-opacity": 0.12 },
+        });
+        map.addLayer({
+            id: SELECTION_LINE_LAYER_ID,
+            type: "line",
+            source: SELECTION_SOURCE_ID,
+            paint: { "line-color": "#1d4ed8", "line-width": 2, "line-dasharray": [2, 2] },
+        });
+    } else {
+        (source as GeoJSONSource).setData(data);
+    }
+}
+
+/** Una línea recta y discontinua: feedback inmediato, sin fingir la geometría de OSRM. */
 function syncRoutePreview(map: MapLibreMap, preview: RoutePreview | null) {
     const data = {
         type: "FeatureCollection" as const,
@@ -226,51 +278,15 @@ function syncRoutePreview(map: MapLibreMap, preview: RoutePreview | null) {
     }
 }
 
-function syncSelectionZone(
-    map: MapLibreMap,
-    zone: { lat: number; lng: number; radiusM: number } | null,
-) {
-    const data = {
-        type: "FeatureCollection" as const,
-        features: zone
-            ? [
-                  {
-                      type: "Feature" as const,
-                      properties: {},
-                      geometry: {
-                          type: "Polygon" as const,
-                          coordinates: [circlePolygon(zone.lng, zone.lat, zone.radiusM)],
-                      },
-                  },
-              ]
-            : [],
-    };
-    const source = map.getSource(SELECTION_SOURCE_ID);
-    if (!source) {
-        map.addSource(SELECTION_SOURCE_ID, { type: "geojson", data });
-        map.addLayer({
-            id: SELECTION_FILL_LAYER_ID,
-            type: "fill",
-            source: SELECTION_SOURCE_ID,
-            paint: { "fill-color": "#3b82f6", "fill-opacity": 0.15 },
-        });
-        map.addLayer({
-            id: SELECTION_LINE_LAYER_ID,
-            type: "line",
-            source: SELECTION_SOURCE_ID,
-            paint: { "line-color": "#2563eb", "line-width": 2, "line-dasharray": [2, 2] },
-        });
-    } else {
-        (source as GeoJSONSource).setData(data);
-    }
-}
-
 export function MapView({
     restaurants,
     route = null,
     routePreview = null,
     focus = null,
     destination = null,
+    selectionZone = null,
+    selecting = false,
+    onSelectPoint,
 }: {
     restaurants: MapRestaurant[];
     route?: MapRoute | null;
@@ -280,6 +296,11 @@ export function MapView({
     focus?: { lat: number; lng: number } | null;
     /** Destino de la ruta: marcador propio, distinto de los puntos de los restaurantes. */
     destination?: { lat: number; lng: number; name: string } | null;
+    /** Círculo dibujado sobre el mapa al elegir la zona offline. */
+    selectionZone?: SelectionZone | null;
+    /** Mientras se elige zona, un toque al mapa coloca el centro. */
+    selecting?: boolean;
+    onSelectPoint?: (lat: number, lng: number) => void;
 }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<MapLibreMap | null>(null);
@@ -294,6 +315,12 @@ export function MapView({
     const lastPanCenterRef = useRef<GeoPosition | null>(null);
     const focusRef = useRef(focus);
     focusRef.current = focus;
+    const selectionRef = useRef(selectionZone);
+    selectionRef.current = selectionZone;
+    const selectingRef = useRef(selecting);
+    selectingRef.current = selecting;
+    const onSelectPointRef = useRef(onSelectPoint);
+    onSelectPointRef.current = onSelectPoint;
     const [mapError, setMapError] = useState(false);
     const [retryKey, setRetryKey] = useState(0);
     const { position } = useGeolocation();
@@ -317,6 +344,8 @@ export function MapView({
                 style: MAP_CONFIG.styleUrl,
                 center: MAP_CONFIG.center,
                 zoom: MAP_CONFIG.zoom,
+                minZoom: MAP_CONFIG.minZoom,
+                maxZoom: MAP_CONFIG.maxZoom,
                 attributionControl: { compact: true },
                 // Todo el tráfico de mapa pasa por nuestro dominio: ni estilo, ni tiles,
                 // ni sprites ni glyphs exponen tiles.openfreemap.org al navegador.
@@ -352,6 +381,12 @@ export function MapView({
                 );
                 syncRoute(instance, routeRef.current);
                 syncRoutePreview(instance, previewRef.current);
+                syncSelectionZone(instance, selectionRef.current);
+            });
+
+            instance.on("click", (event) => {
+                if (!selectingRef.current) return;
+                onSelectPointRef.current?.(event.lngLat.lat, event.lngLat.lng);
             });
 
             mapRef.current = instance;
@@ -455,8 +490,8 @@ export function MapView({
             })();
         }
 
-        // Con la ruta visible o una búsqueda activa no seguimos al usuario.
-        if (routeRef.current || focusRef.current) return;
+        // Con la ruta visible, una búsqueda activa o eligiendo zona no seguimos al usuario.
+        if (routeRef.current || focusRef.current || selectingRef.current) return;
         // Recentrar con cada fix de GPS deja el mapa siempre animándose. Solo nos
         // movemos cuando el usuario se alejó de verdad del centro actual.
         const last = lastPanCenterRef.current;
@@ -470,6 +505,21 @@ export function MapView({
         if (!map || !focus) return;
         map.flyTo({ center: [focus.lng, focus.lat], zoom: 15.5, duration: 900 });
     }, [focus]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map || !map.isStyleLoaded()) return;
+        syncSelectionZone(map, selectionZone);
+    }, [selectionZone]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map) return;
+        map.getCanvas().style.cursor = selecting ? "crosshair" : "";
+        return () => {
+            map.getCanvas().style.cursor = "";
+        };
+    }, [selecting]);
 
     return (
         <div className="relative h-full w-full">
@@ -489,6 +539,10 @@ export function MapView({
                     </button>
                 </div>
             ) : null}
+            {/* F4-09: atribución fija, visible incluso sin red. */}
+            <p className="pointer-events-none absolute bottom-2 left-2 z-10 rounded bg-[#fbf1df]/85 px-2 py-1 text-[10px] text-[#3b2a1c]/80">
+                © OpenStreetMap contributors · OpenFreeMap
+            </p>
         </div>
     );
 }

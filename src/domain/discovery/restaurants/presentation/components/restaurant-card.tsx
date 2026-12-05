@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { NearbyRestaurant } from "@domain/discovery/restaurants/business/nearby-restaurants";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
 
-import { CATEGORY_KEYS } from "./category-key";
+import { categoryOf } from "@/shared/food-categories";
 
 type RestaurantCardProps = {
     restaurant: NearbyRestaurant;
@@ -34,9 +34,13 @@ function HeartIcon({ filled }: { filled: boolean }) {
 
 const TONES: Record<string, { from: string; to: string }> = {
     restaurant: { from: "#d9b382", to: "#8c5a2b" },
-    cafe: { from: "#c9a98b", to: "#6b4a32" },
+    gourmet: { from: "#c9a98b", to: "#6b4a32" },
     fast_food: { from: "#e0c27c", to: "#a7682e" },
-    bar: { from: "#c99b7b", to: "#8c4a3a" },
+    mexican: { from: "#d99b6c", to: "#8c4a3a" },
+    pizza: { from: "#e0a76c", to: "#a1522e" },
+    burger: { from: "#d4a15e", to: "#7d4a2a" },
+    barbecue: { from: "#c98f68", to: "#7b3f2f" },
+    empanada: { from: "#d9b06c", to: "#8a5a30" },
 };
 
 export const RestaurantCard = memo(function RestaurantCard({
@@ -49,9 +53,9 @@ export const RestaurantCard = memo(function RestaurantCard({
 }: RestaurantCardProps) {
     const { locale, m } = useI18n();
     const distance = new Intl.NumberFormat(locale).format(restaurant.distanceM);
-    const categoryKey = CATEGORY_KEYS[restaurant.type] ?? "restaurant";
+    const categoryKey = categoryOf(restaurant);
     const category = m.categories[categoryKey];
-    const tone = TONES[restaurant.type] ?? TONES.restaurant;
+    const tone = TONES[categoryKey] ?? TONES.restaurant;
     const cuisines = restaurant.cuisines.filter(Boolean).join(", ");
 
     return (

@@ -16,6 +16,8 @@ export type ListNearbyInput = {
     lng: number;
     radiusM: number;
     limit: number;
+    /** F4-02: desplazamiento para descargar por lotes. */
+    offset?: number;
     types?: string[];
     cuisines?: string[];
     openNow?: boolean;

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { trpc } from "@/app/trpc";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
+import { categoryOf } from "@/shared/food-categories";
 
 import {
     matchesName,
@@ -96,7 +97,7 @@ export function RestaurantDeleter() {
                             <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold">{row.nombre}</p>
                                 <p className="text-[11px] text-[#3b2a1c]/65">
-                                    {m.admin.types[row.tipo as keyof typeof m.admin.types] ?? row.tipo} · {row.estado} ·{" "}
+                                    {m.categories[categoryOf({ type: row.tipo })]} · {row.estado} ·{" "}
                                     {row.lat.toFixed(5)}, {row.lng.toFixed(5)}
                                 </p>
                             </div>

@@ -18,6 +18,7 @@ export type FindNearbyParams = {
     lng: number;
     radiusM: number;
     limit: number;
+    offset?: number;
     types?: string[];
     cuisines?: string[];
     openNow?: boolean;
@@ -28,6 +29,7 @@ export async function findNearbyRestaurants({
     lng,
     radiusM,
     limit,
+    offset = 0,
     types,
     cuisines,
     openNow,
@@ -52,7 +54,7 @@ export async function findNearbyRestaurants({
           -- quedarse con locales que tengan horarios conocidos. La UI lo muestra desactivado.
           and (not $7 or coalesce(r.horarios <> '{}'::jsonb, false))
         order by distancia_m asc, r.nombre asc
-        limit $4
+        limit $4 offset $8
     `;
     const { rows } = await getPool().query<NearbyRestaurantRow>(sql, [
         lng,
@@ -62,6 +64,7 @@ export async function findNearbyRestaurants({
         types ?? null,
         cuisines ?? null,
         openNow ?? false,
+        offset,
     ]);
     return rows;
 }
