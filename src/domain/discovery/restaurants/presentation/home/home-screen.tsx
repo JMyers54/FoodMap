@@ -48,7 +48,15 @@ type NearbyRestaurant = {
 
 type RestaurantType = FoodCategory;
 
-type DrawerOption = "account" | "add" | "favorites" | "offline" | "ranking" | null;
+type DrawerOption =
+    | "account"
+    | "add"
+    | "favorites"
+    | "ranking"
+    | "events"
+    | "settings"
+    | "offline"
+    | null;
 
 const FIELD_CLASS =
     "mt-1 w-full rounded-xl border border-[#b45309]/30 bg-[#fbf1df]/80 px-3 py-2 text-sm text-[#2b1a10] outline-none focus:ring-2 focus:ring-[#b45309]/50";
@@ -164,6 +172,13 @@ export function HomeScreen() {
     const { status, position, queryPosition, messageKey, requestLocation } = useGeolocation();
     const { locale, m } = useI18n();
     const { user, signOut } = useAuth();
+
+    const eventsLabel = locale.startsWith("en") ? "Events" : "Eventos";
+    const settingsLabel = locale.startsWith("en")
+        ? "Settings"
+        : locale.startsWith("pt")
+          ? "Configurações"
+          : "Ajustes";
 
     const [types, setTypes] = useState<RestaurantType[]>([]);
     const [cuisines, setCuisines] = useState<string[]>([]);
@@ -1167,13 +1182,23 @@ export function HomeScreen() {
                                 onClick={() => setSelectedOption("favorites")}
                             />
                             <DrawerItem
-                                label={m.account.offline}
-                                onClick={() => setSelectedOption("offline")}
-                            />
-                            <DrawerItem
                                 label={m.options.ranking}
                                 soon={m.options.comingSoon}
                                 onClick={() => setSelectedOption("ranking")}
+                            />
+                            <DrawerItem
+                                label={eventsLabel}
+                                soon={m.options.comingSoon}
+                                onClick={() => setSelectedOption("events")}
+                            />
+                            <DrawerItem
+                                label={settingsLabel}
+                                soon={m.options.comingSoon}
+                                onClick={() => setSelectedOption("settings")}
+                            />
+                            <DrawerItem
+                                label={m.account.offline}
+                                onClick={() => setSelectedOption("offline")}
                             />
                         </>
                     ) : (
@@ -1609,6 +1634,18 @@ export function HomeScreen() {
 
                             {selectedOption === "ranking" && (
                                 <p className="text-xs text-black/60">{m.options.comingSoon}</p>
+                            )}
+                            {selectedOption === "events" && (
+                                <section className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm text-black/70">
+                                    <h3 className="font-semibold">{eventsLabel}</h3>
+                                    <p className="mt-2 text-xs">{m.options.comingSoon}</p>
+                                </section>
+                            )}
+                            {selectedOption === "settings" && (
+                                <section className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm text-black/70">
+                                    <h3 className="font-semibold">{settingsLabel}</h3>
+                                    <p className="mt-2 text-xs">{m.options.comingSoon}</p>
+                                </section>
                             )}
                         </>
                     )}
