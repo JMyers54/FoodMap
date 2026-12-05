@@ -25,6 +25,7 @@ import {
     type OfflinePreferences,
 } from "@/shared/offline/preferences";
 import { LanguageSwitcher } from "@/shared/i18n/presentation/language-switcher";
+import { LOCALE_LABELS, SUPPORTED_LOCALES } from "@/shared/i18n/model/locale";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
 import { trpc } from "@/app/trpc";
 
@@ -34,6 +35,7 @@ import { ROUTE_MODES, type RouteMode } from "@domain/navigation/routes/schema";
 
 import { categoryOf, FOOD_CATEGORIES, type FoodCategory } from "@/shared/food-categories";
 
+import { FOOD_EVENTS } from "@domain/discovery/events/business/events";
 import { RestaurantCard } from "../components/restaurant-card";
 
 type NearbyRestaurant = {
@@ -170,7 +172,7 @@ function useDebounced<T>(value: T, delayMs: number) {
 
 export function HomeScreen() {
     const { status, position, queryPosition, messageKey, requestLocation } = useGeolocation();
-    const { locale, m } = useI18n();
+    const { locale, setLocale, m } = useI18n();
     const { user, signOut } = useAuth();
 
     const eventsLabel = locale.startsWith("en") ? "Events" : "Eventos";
@@ -571,6 +573,37 @@ export function HomeScreen() {
             distanceM: 0,
         });
         setFiltersOpen(false);
+    };
+    const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+    const [participantState, setParticipantState] = useState<{
+        name: string;
+        status: "loading" | "error";
+    } | null>(null);
+    const selectedEvent = FOOD_EVENTS.find((event) => event.id === selectedEventId) ?? null;
+    // Busca el local participante por nombre y lo muestra en el mapa con su ruta.
+    const openParticipant = async (name: string) => {
+        if (participantState?.status === "loading") return;
+        setParticipantState({ name, status: "loading" });
+        try {
+            const results = await utils.search.places.fetch({
+                q: name,
+                lat: queryPosition?.lat,
+                lng: queryPosition?.lng,
+                locale,
+                limit: 1,
+            });
+            const place = results[0];
+            if (!place) {
+                setParticipantState({ name, status: "error" });
+                return;
+            }
+            selectPlace(place);
+            setParticipantState(null);
+            setOptionsOpen(false);
+            optionsTriggerRef.current?.focus();
+        } catch {
+            setParticipantState({ name, status: "error" });
+        }
     };
     const clearSearch = () => {
         setSearchFocus(null);
@@ -1197,12 +1230,10 @@ export function HomeScreen() {
                             />
                             <DrawerItem
                                 label={eventsLabel}
-                                soon={m.options.comingSoon}
                                 onClick={() => setSelectedOption("events")}
                             />
                             <DrawerItem
                                 label={settingsLabel}
-                                soon={m.options.comingSoon}
                                 onClick={() => setSelectedOption("settings")}
                             />
                             <DrawerItem
@@ -1214,7 +1245,14 @@ export function HomeScreen() {
                         <>
                             <button
                                 type="button"
-                                onClick={() => setSelectedOption(null)}
+                                onClick={() => {
+                                    if (selectedOption === "events" && selectedEventId) {
+                                        setSelectedEventId(null);
+                                        setParticipantState(null);
+                                    } else {
+                                        setSelectedOption(null);
+                                    }
+                                }}
                                 className="mb-3 flex items-center gap-2 text-xs font-medium text-black/65 focus:outline-none focus:ring-2 focus:ring-black/30"
                             >
                                 <span aria-hidden="true">←</span> {m.options.back}
@@ -1730,14 +1768,96 @@ export function HomeScreen() {
                             )}
                             {selectedOption === "events" && (
                                 <section className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm text-black/70">
-                                    <h3 className="font-semibold">{eventsLabel}</h3>
-                                    <p className="mt-2 text-xs">{m.options.comingSoon}</p>
+                                    <h3 className="font-semibold">
+                                        {selectedEvent ? selectedEvent.name : eventsLabel}
+                                    </h3>
+                                    {!selectedEvent ? (
+                                        <div className="mt-3 space-y-2">
+                                            {FOOD_EVENTS.map((event) => (
+                                                <button
+                                                    key={event.id}
+                                                    type="button"
+                                                    onClick={() => setSelectedEventId(event.id)}
+                                                    aria-label={`Ver restaurantes de ${event.name}`}
+                                                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-black/10 bg-[#fbf1df] px-4 py-3 text-left text-sm font-semibold text-black/80 shadow-sm transition-colors hover:bg-[#f6e7cc] focus:outline-none focus:ring-2 focus:ring-black/30"
+                                                >
+                                                    <span>{event.name}</span>
+                                                    <span aria-hidden="true" className="text-lg text-[#b45309]">
+                                                        →
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="mt-3 space-y-2">
+                                            <p className="text-xs text-black/55">Restaurantes participantes</p>
+                                            {selectedEvent.participants.length === 0 && (
+                                                <p className="text-xs text-black/60">
+                                                    Aún no hay restaurantes confirmados para este evento.
+                                                </p>
+                                            )}
+                                            {selectedEvent.participants.map((name) => (
+                                                <div
+                                                    key={name}
+                                                    className="rounded-2xl border border-black/10 bg-[#fbf1df] p-3"
+                                                >
+                                                    <p className="text-sm font-semibold text-black/80">{name}</p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openParticipant(name)}
+                                                        disabled={participantState?.status === "loading"}
+                                                        className="mt-2 text-xs font-medium text-[#b45309] underline disabled:opacity-60"
+                                                    >
+                                                        {participantState?.name === name &&
+                                                        participantState.status === "loading"
+                                                            ? "…"
+                                                            : m.favorites.viewOnMap}
+                                                    </button>
+                                                    {participantState?.name === name &&
+                                                        participantState.status === "error" && (
+                                                            <p role="alert" className="mt-1 text-xs text-red-700">
+                                                                No se encontró este local o no hay conexión.
+                                                            </p>
+                                                        )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </section>
                             )}
                             {selectedOption === "settings" && (
                                 <section className="rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm text-black/70">
                                     <h3 className="font-semibold">{settingsLabel}</h3>
-                                    <p className="mt-2 text-xs">{m.options.comingSoon}</p>
+                                    <div className="mt-3">
+                                        <p className="text-xs font-semibold uppercase tracking-wide text-black/50">
+                                            {m.language.label}
+                                        </p>
+                                        <div role="radiogroup" aria-label={m.language.label} className="mt-2 space-y-2">
+                                            {SUPPORTED_LOCALES.map((code) => (
+                                                <button
+                                                    key={code}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={locale === code}
+                                                    onClick={() => setLocale(code)}
+                                                    className={
+                                                        "flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-black/30 " +
+                                                        (locale === code
+                                                            ? "border-[#b45309] bg-[#f6e7cc] text-black/90"
+                                                            : "border-black/10 bg-[#fbf1df] text-black/75 hover:bg-[#f6e7cc]")
+                                                    }
+                                                >
+                                                    <span>
+                                                        {LOCALE_LABELS[code]}
+                                                        {code === "es" ? " (Default)" : ""}
+                                                    </span>
+                                                    <span aria-hidden="true" className="text-[#b45309]">
+                                                        {locale === code ? "\u2713" : ""}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
                                 </section>
                             )}
                         </>
