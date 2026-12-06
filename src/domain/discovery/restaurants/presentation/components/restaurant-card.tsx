@@ -59,7 +59,7 @@ export const RestaurantCard = memo(function RestaurantCard({
     const cuisines = restaurant.cuisines.filter(Boolean).join(", ");
 
     return (
-        <article className="relative flex items-center gap-3 rounded-2xl bg-[#f2dfbe] p-3">
+        <article className="relative flex items-center gap-3 rounded-2xl bg-[#f2dfbe]/70 backdrop-blur-sm p-3">
             <div
                 className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl text-xl font-bold text-[#fff7e8]/85"
                 style={{

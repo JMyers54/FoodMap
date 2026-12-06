@@ -892,14 +892,23 @@ export function HomeScreen() {
                 </div>
 
                 {!filtersOpen && !optionsOpen && (
-                    <section className="mt-3 rounded-2xl border border-[#b45309]/35 bg-[#b45309]/15 px-4 py-3 backdrop-blur">
-                        <p className="text-xs leading-relaxed text-[#3b2a1c]/80">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setFiltersOpen(false);
+                            setSelectedEventId(null);
+                            setSelectedOption("events");
+                            setOptionsOpen(true);
+                        }}
+                        className="mt-3 block w-full cursor-pointer rounded-2xl border border-[#b45309]/35 bg-[#b45309]/15 px-4 py-3 text-center backdrop-blur transition-colors hover:bg-[#b45309]/25 focus:outline-none focus:ring-2 focus:ring-[#b45309]/50"
+                    >
+                        <span className="text-xs leading-relaxed text-[#3b2a1c]/80">
                             {m.event.text}{" "}
-                            <button type="button" className="font-semibold text-[#b45309] underline">
+                            <span className="font-semibold text-[#b45309] underline">
                                 {m.event.link}
-                            </button>
-                        </p>
-                    </section>
+                            </span>
+                        </span>
+                    </button>
                 )}
 
                 {filtersOpen && (
@@ -1060,11 +1069,11 @@ export function HomeScreen() {
             </div>
 
             <section
-                className="results-scroll absolute inset-x-0 bottom-0 z-20 max-h-[30dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-[#f6e7cc]/95 px-4 pb-6 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur"
+                className="results-scroll absolute inset-x-0 bottom-0 z-20 max-h-[30dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-[#f6e7cc]/70 px-4 pb-6 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur"
                 aria-label={m.results.title}
             >
                 {routeTarget && (
-                    <div className="mb-3 rounded-2xl bg-[#f2dfbe] px-3 py-2 text-xs">
+                    <div className="mb-3 rounded-2xl bg-[#f2dfbe]/70 backdrop-blur-sm px-3 py-2 text-xs">
                         {route.isFetching && (
                             <p className="text-[#3b2a1c]/65">{m.filters.routeCalculating}</p>
                         )}
@@ -1091,7 +1100,7 @@ export function HomeScreen() {
                 )}
 
                 {searchFocus && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-[#f2dfbe] px-3 py-2 text-xs">
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-[#f2dfbe]/70 backdrop-blur-sm px-3 py-2 text-xs">
                         <span className="min-w-0 truncate text-[#2b1a10]">
                             <span className="font-semibold">{m.search.selected}:</span>{" "}
                             {searchFocus.name}
@@ -1111,7 +1120,7 @@ export function HomeScreen() {
                     </div>
                 )}
 
-                <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#f6e7cc]/95 py-1 backdrop-blur">
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#f6e7cc]/70 py-1 backdrop-blur">
                     <h2 className="text-base font-semibold">{m.results.title}</h2>
                     <div className="flex items-center gap-3">
                         <button type="button" className="text-xs font-medium text-[#b45309]">
