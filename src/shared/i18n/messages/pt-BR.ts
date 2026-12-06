@@ -173,6 +173,7 @@ export const ptBR = {
         ratePrompt: "Avalie este lugar",
         change: "Alterar avaliação",
         sendRating: "Enviar avaliação",
+        saveError: "Não foi possível salvar a avaliação",
     },
     review: {
         title: "Avaliações",
@@ -180,9 +181,14 @@ export const ptBR = {
         empty: "Ainda não há avaliações.",
         label: "Sua avaliação (10–1000 caracteres)",
         placeholder: "Conte como foi sua experiência…",
-        submit: "Publicar avaliação",
+        submit: "Salvar avaliação",
         sent: "Avaliação publicada",
+        saved: "Avaliação salva",
         error: "Não foi possível publicar",
+        yourReview: "Sua avaliação",
+        edit: "Editar avaliação",
+        cancel: "Cancelar",
+        onePerPlace: "Você pode editar sua avaliação no bloco acima.",
     },
     report: {
         button: "Reportar um problema",

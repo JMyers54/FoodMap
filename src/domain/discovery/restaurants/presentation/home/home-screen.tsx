@@ -374,9 +374,9 @@ export function HomeScreen() {
             lat: queryPoint?.lat ?? 0,
             lng: queryPoint?.lng ?? 0,
             radiusM,
-            limit: 50,
+            limit: 30,
         },
-        { enabled: canQuery },
+        { enabled: canQuery, staleTime: 60_000, refetchOnWindowFocus: false },
     );
 
     const utils = trpc.useUtils();

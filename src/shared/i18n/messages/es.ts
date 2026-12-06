@@ -171,6 +171,7 @@ export const es = {
         ratePrompt: "Califica este lugar",
         change: "Cambiar calificación",
         sendRating: "Enviar calificación",
+        saveError: "No se pudo guardar la calificación",
     },
     review: {
         title: "Reseñas",
@@ -178,9 +179,14 @@ export const es = {
         empty: "Aún no hay reseñas.",
         label: "Tu reseña (10–1000 caracteres)",
         placeholder: "Cuéntale a la comunidad cómo te fue…",
-        submit: "Publicar reseña",
+        submit: "Guardar reseña",
         sent: "Reseña publicada",
+        saved: "Reseña guardada",
         error: "No se pudo publicar la reseña",
+        yourReview: "Tu reseña",
+        edit: "Editar reseña",
+        cancel: "Cancelar",
+        onePerPlace: "Puedes editar tu reseña desde el bloque de arriba.",
     },
     report: {
         button: "Reportar un problema",

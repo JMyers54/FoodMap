@@ -21,14 +21,16 @@ export async function listReviews(restauranteId: string, limit = 30): Promise<Re
     return rows;
 }
 
-export async function insertReview(
+export async function upsertReview(
     userId: string,
     restauranteId: string,
     texto: string,
 ): Promise<void> {
     await getPool().query(
         `insert into public.resena_restaurante (usuario_id, restaurante_id, texto)
-         values ($1::uuid, $2::uuid, $3)`,
+         values ($1::uuid, $2::uuid, $3)
+         on conflict (usuario_id, restaurante_id)
+         do update set texto = excluded.texto, creado_en = now()`,
         [userId, restauranteId, texto],
     );
 }

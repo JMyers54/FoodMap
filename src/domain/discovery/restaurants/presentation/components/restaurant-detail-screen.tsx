@@ -23,16 +23,20 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
     const reviewsQuery = trpc.reviews.list.useQuery({ restauranteId: id });
     const [reviewText, setReviewText] = useState("");
     const [reviewStatus, setReviewStatus] = useState<{ ok: boolean; text: string } | null>(null);
+    const [editingReview, setEditingReview] = useState(false);
     const setRating = trpc.ratings.set.useMutation({
         onSuccess: () => {
             void utils.ratings.summary.invalidate({ restauranteId: id });
             void utils.ratings.my.invalidate({ restauranteId: id });
         },
+        onError: () => {
+            // silencioso: el botón vuelve a habilitarse
+        },
     });
     const createReview = trpc.reviews.create.useMutation({
         onSuccess: () => {
-            setReviewStatus({ ok: true, text: m.review?.sent ?? "Reseña publicada" });
-            setReviewText("");
+            setReviewStatus({ ok: true, text: m.review?.sent ?? (m.review?.saved ?? "Reseña guardada") });
+            setEditingReview(false);
             void utils.reviews.list.invalidate({ restauranteId: id });
         },
         onError: (e) => {
@@ -150,7 +154,17 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                                 </button>
                             ))}
                         </div>
-                        <p className="mt-2 text-[11px] text-[#3b2a1c]/50">{m.rating?.sendRating ?? "Enviar calificación"}</p>
+                        {setRating.isPending && (
+                            <p className="mt-2 text-[11px] text-[#3b2a1c]/60">{m.detail.loading}</p>
+                        )}
+                        {setRating.isError && (
+                            <p role="alert" className="mt-2 text-[11px] text-[#b91c1c]">
+                                {m.rating?.saveError ?? "No se pudo guardar la calificación"}
+                            </p>
+                        )}
+                        {!setRating.isPending && !setRating.isError && (
+                            <p className="mt-2 text-[11px] text-[#3b2a1c]/50">{m.rating?.sendRating ?? "Enviar calificación"}</p>
+                        )}
                     </div>
                 )}
                 {!user && <p className="mt-2 text-xs text-[#3b2a1c]/65">{m.account.signInPrompt}</p>}
@@ -222,19 +236,49 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                 {reviewsQuery.isSuccess && reviewsQuery.data.length === 0 && (
                     <p className="mt-2 text-xs text-[#3b2a1c]/60">{m.review?.empty ?? "Aún no hay reseñas."}</p>
                 )}
-                {reviewsQuery.isSuccess && reviewsQuery.data.length > 0 && (
-                    <ul className="mt-3 space-y-2">
-                        {reviewsQuery.data.map((r) => (
-                            <li key={r.id} className="rounded-xl bg-white/60 p-3 text-xs text-[#3b2a1c]/85">
-                                <p className="whitespace-pre-wrap">{r.texto}</p>
-                                <p className="mt-1 text-[10px] text-[#3b2a1c]/45">
-                                    {new Date(r.creado_en).toLocaleDateString()}
-                                </p>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {user ? (
+                {reviewsQuery.isSuccess && reviewsQuery.data.length > 0 && (() => {
+                    const myReview = user ? reviewsQuery.data.find((r) => r.usuario_id === user.id) : undefined;
+                    const others = user ? reviewsQuery.data.filter((r) => r.usuario_id !== user.id) : reviewsQuery.data;
+                    return (
+                        <>
+                            {myReview && !editingReview && (
+                                <div className="mt-3 rounded-xl border border-[#b45309]/30 bg-white/70 p-3 text-xs text-[#3b2a1c]/90">
+                                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#b45309]">
+                                        {m.review?.yourReview ?? "Tu reseña"}
+                                    </p>
+                                    <p className="whitespace-pre-wrap">{myReview.texto}</p>
+                                    <p className="mt-1 text-[10px] text-[#3b2a1c]/45">
+                                        {new Date(myReview.creado_en).toLocaleString()}
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setReviewText(myReview.texto);
+                                            setReviewStatus(null);
+                                            setEditingReview(true);
+                                        }}
+                                        className="mt-2 text-xs font-semibold text-[#b45309] underline"
+                                    >
+                                        {m.review?.edit ?? "Editar reseña"}
+                                    </button>
+                                </div>
+                            )}
+                            {others.length > 0 && (
+                                <ul className="mt-3 space-y-2">
+                                    {others.map((r) => (
+                                        <li key={r.id} className="rounded-xl bg-white/60 p-3 text-xs text-[#3b2a1c]/85">
+                                            <p className="whitespace-pre-wrap">{r.texto}</p>
+                                            <p className="mt-1 text-[10px] text-[#3b2a1c]/45">
+                                                {new Date(r.creado_en).toLocaleString()}
+                                            </p>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </>
+                    );
+                })()}
+                {user && (editingReview || !reviewsQuery.data?.some((r) => r.usuario_id === user.id)) && (
                     <div className="mt-3 space-y-2 border-t border-[#b45309]/15 pt-3">
                         <label className="block text-xs text-[#3b2a1c]/70">
                             {m.review?.label ?? "Tu reseña (10–1000 caracteres)"}
@@ -255,18 +299,37 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                                 {reviewStatus.text}
                             </p>
                         )}
-                        <button
-                            type="button"
-                            disabled={reviewText.trim().length < 10 || createReview.isPending}
-                            onClick={() =>
-                                createReview.mutate({ restauranteId: id, texto: reviewText })
-                            }
-                            className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8] disabled:opacity-50"
-                        >
-                            {createReview.isPending ? "..." : (m.review?.submit ?? "Publicar reseña")}
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                disabled={reviewText.trim().length < 10 || createReview.isPending}
+                                onClick={() =>
+                                    createReview.mutate({ restauranteId: id, texto: reviewText })
+                                }
+                                className="rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8] disabled:opacity-50"
+                            >
+                                {createReview.isPending ? "..." : (m.review?.submit ?? "Publicar reseña")}
+                            </button>
+                            {editingReview && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setEditingReview(false);
+                                        setReviewText("");
+                                        setReviewStatus(null);
+                                    }}
+                                    className="rounded-full border border-[#b45309]/40 px-4 py-2 text-xs font-semibold text-[#b45309]"
+                                >
+                                    {m.review?.cancel ?? "Cancelar"}
+                                </button>
+                            )}
+                        </div>
                     </div>
-                ) : (
+                )}
+                {user && !editingReview && reviewsQuery.isSuccess && reviewsQuery.data.some((r) => r.usuario_id === user.id) && (
+                    <p className="mt-3 text-[11px] text-[#3b2a1c]/50">{m.review?.onePerPlace ?? "Puedes editar tu reseña desde el bloque de arriba."}</p>
+                )}
+                {!user && (
                     <p className="mt-3 text-xs text-[#3b2a1c]/65">{m.account.signInPrompt}</p>
                 )}
             </section>

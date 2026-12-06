@@ -25,8 +25,8 @@ const offlineFetch: typeof fetch = async (input, init) => {
             typeof input === "string"
                 ? input
                 : input instanceof URL
-                  ? input.href
-                  : input.url;
+                    ? input.href
+                    : input.url;
         const cached = await caches.match(url);
         if (cached) return cached;
         throw error;

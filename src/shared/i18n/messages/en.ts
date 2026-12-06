@@ -173,6 +173,7 @@ export const en = {
         ratePrompt: "Rate this place",
         change: "Change rating",
         sendRating: "Submit rating",
+        saveError: "Couldn't save your rating",
     },
     review: {
         title: "Reviews",
@@ -180,9 +181,14 @@ export const en = {
         empty: "No reviews yet.",
         label: "Your review (10–1000 characters)",
         placeholder: "Tell the community how it went…",
-        submit: "Post review",
+        submit: "Save review",
         sent: "Review posted",
+        saved: "Review saved",
         error: "Couldn't post the review",
+        yourReview: "Your review",
+        edit: "Edit review",
+        cancel: "Cancel",
+        onePerPlace: "You can edit your review from the box above.",
     },
     report: {
         button: "Report an issue",
