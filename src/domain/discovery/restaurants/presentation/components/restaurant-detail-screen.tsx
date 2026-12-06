@@ -80,11 +80,11 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
             <div className="mx-auto max-w-lg">
                 <Link
                     href="/"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#b45309] underline decoration-transparent hover:decoration-current"
+                    className="mb-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#b45309]/35 bg-white/70 px-4 py-3 text-sm font-semibold text-[#b45309] shadow-sm transition-colors hover:bg-[#b45309]/10 active:bg-[#b45309]/15 sm:w-auto sm:min-w-[10rem]"
                 >
-                    ← {m.detail.back}
+                    <span aria-hidden="true">←</span>
+                    <span>{m.detail.back}</span>
                 </Link>
-
                 <header className="mt-5 rounded-2xl bg-[#f2dfbe] p-4">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">
                         {m.detail.title}
