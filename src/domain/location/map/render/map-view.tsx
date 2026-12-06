@@ -6,6 +6,7 @@ import type {
     Marker as MapLibreMarker,
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { useGeolocation, type GeoPosition } from "@domain/location/gps/provider/geolocation-context";
 import { distanceMeters } from "@domain/location/gps/service/watch-user-position";
@@ -68,6 +69,9 @@ const MARKER_COLORS: Record<string, string> = {
     bar: "#f59e0b",
 };
 
+/** Al tocar un punto del mapa se abre el detalle del restaurante (lo asigna el componente). */
+let openRestaurantHandler: (id: string) => void = () => {};
+
 function popupText(restaurant: MapRestaurant) {
     return `${restaurant.name} · ${restaurant.distanceM} m`;
 }
@@ -79,6 +83,7 @@ function markerElement(restaurant: MapRestaurant) {
         "h-4 w-4 rounded-full border-2 border-white shadow-md focus:outline-none focus:ring-2 focus:ring-white";
     element.style.backgroundColor = MARKER_COLORS[restaurant.type] ?? "#38bdf8";
     element.setAttribute("aria-label", popupText(restaurant));
+    element.addEventListener("click", () => openRestaurantHandler(restaurant.id));
     return element;
 }
 
@@ -325,6 +330,17 @@ export function MapView({
     const [retryKey, setRetryKey] = useState(0);
     const { position } = useGeolocation();
     const { m } = useI18n();
+    const router = useRouter();
+
+    useEffect(() => {
+        openRestaurantHandler = (id: string) => {
+            // Mientras se elige la zona offline, tocar el mapa no debe abrir restaurantes.
+            if (!selectingRef.current) router.push("/restaurant/" + id);
+        };
+        return () => {
+            openRestaurantHandler = () => {};
+        };
+    }, [router]);
 
     useEffect(() => {
         let cancelled = false;

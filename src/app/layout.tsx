@@ -21,11 +21,11 @@ export const viewport: Viewport = {
     themeColor: "#b45309",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({ children, modal }: { children: ReactNode; modal: ReactNode }) {
     return (
         <html lang="es">
             <body className="min-h-dvh bg-[#f6e7cc] text-[#2b1a10] antialiased">
-                <Providers>{children}</Providers>
+                <Providers>{children}{modal}</Providers>
             </body>
         </html>
     );

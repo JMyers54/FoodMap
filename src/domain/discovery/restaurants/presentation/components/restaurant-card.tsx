@@ -59,7 +59,7 @@ export const RestaurantCard = memo(function RestaurantCard({
     const cuisines = restaurant.cuisines.filter(Boolean).join(", ");
 
     return (
-        <article className="flex items-center gap-3 rounded-2xl bg-[#f2dfbe] p-3">
+        <article className="relative flex items-center gap-3 rounded-2xl bg-[#f2dfbe] p-3">
             <div
                 className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl text-xl font-bold text-[#fff7e8]/85"
                 style={{
@@ -72,7 +72,7 @@ export const RestaurantCard = memo(function RestaurantCard({
             <div className="min-w-0 flex-1">
                 <Link
                     href={`/restaurant/${restaurant.id}`}
-                    className="truncate text-sm font-semibold text-[#2b1a10] underline decoration-transparent hover:decoration-current"
+                    className="block truncate text-sm font-semibold text-[#2b1a10] after:absolute after:inset-0"
                 >
                     {restaurant.name}
                 </Link>
@@ -95,7 +95,7 @@ export const RestaurantCard = memo(function RestaurantCard({
                     disabled={favoriteBusy}
                     aria-pressed={favorite}
                     aria-label={favorite ? m.favorites.remove : m.favorites.add}
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[#b45309]/50 ${
+                    className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[#b45309]/50 ${
                         favorite
                             ? "border-[#b45309] bg-[#b45309] text-[#fff7e8]"
                             : "border-[#b45309]/30 bg-[#fbf1df]/60 text-[#b45309] hover:bg-[#fbf1df]"
@@ -109,7 +109,7 @@ export const RestaurantCard = memo(function RestaurantCard({
                     type="button"
                     onClick={() => onHowToGetThere(restaurant)}
                     aria-pressed={routeActive}
-                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    className={`relative z-10 shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                         routeActive
                             ? "bg-[#b45309] text-[#fff7e8]"
                             : "bg-[#b45309]/15 text-[#b45309] hover:bg-[#b45309]/25"
