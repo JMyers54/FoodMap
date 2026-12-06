@@ -135,6 +135,15 @@ function syncRestaurantMarkers(
     }
 }
 
+/** Aplica el cambio ya si el mapa esta listo; si no, espera a que termine de cargar. */
+function runWhenReady(map: MapLibreMap, fn: () => void) {
+    if (map.isStyleLoaded()) {
+        fn();
+        return;
+    }
+    map.once("idle", fn);
+}
+
 function syncRoute(map: MapLibreMap, route: MapRoute | null) {
     const data = {
         type: "FeatureCollection" as const,
@@ -448,17 +457,17 @@ export function MapView({
     useEffect(() => {
         routeRef.current = route;
         const map = mapRef.current;
-        if (!map || !map.isStyleLoaded()) return;
+        if (!map) return;
 
-        syncRoute(map, route);
+        runWhenReady(map, () => syncRoute(map, routeRef.current));
     }, [route]);
 
     useEffect(() => {
         previewRef.current = routePreview;
         const map = mapRef.current;
-        if (!map || !map.isStyleLoaded()) return;
+        if (!map) return;
 
-        syncRoutePreview(map, routePreview);
+        runWhenReady(map, () => syncRoutePreview(map, previewRef.current));
     }, [routePreview]);
 
     useEffect(() => {
@@ -524,8 +533,8 @@ export function MapView({
 
     useEffect(() => {
         const map = mapRef.current;
-        if (!map || !map.isStyleLoaded()) return;
-        syncSelectionZone(map, selectionZone);
+        if (!map) return;
+        runWhenReady(map, () => syncSelectionZone(map, selectionRef.current));
     }, [selectionZone]);
 
     useEffect(() => {

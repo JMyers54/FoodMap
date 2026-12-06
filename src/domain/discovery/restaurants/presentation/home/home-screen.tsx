@@ -836,6 +836,17 @@ export function HomeScreen() {
 
     const waitingForPermission = status === "idle" || status === "prompt";
 
+    // El circulo de zona solo se muestra dentro de la seccion Offline.
+    const offlineSectionOpen = optionsOpen && selectedOption === "offline";
+    const wasOfflineOpen = useRef(false);
+    useEffect(() => {
+        if (wasOfflineOpen.current && !offlineSectionOpen) {
+            setSelectingZone(false);
+            setRouteTarget(null);
+        }
+        wasOfflineOpen.current = offlineSectionOpen;
+    }, [offlineSectionOpen]);
+
     return (
         <main className="relative h-dvh overflow-hidden bg-[#f6e7cc] text-[#2b1a10]">
             <div className="absolute inset-0">
@@ -845,8 +856,8 @@ export function HomeScreen() {
                     routePreview={routePreview}
                     focus={searchFocus}
                     destination={destination}
-                    selectionZone={selectionZone}
-                    selecting={selectingZone}
+                    selectionZone={offlineSectionOpen ? selectionZone : null}
+                    selecting={offlineSectionOpen && selectingZone}
                     onSelectPoint={(lat, lng) => {
                         setSelectionZone((current) => ({
                             lat,
@@ -1069,7 +1080,7 @@ export function HomeScreen() {
             </div>
 
             <section
-                className="results-scroll absolute inset-x-0 bottom-0 z-20 max-h-[30dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-[#f6e7cc]/70 px-4 pb-6 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur"
+                className="results-scroll absolute inset-x-0 bottom-0 z-20 max-h-[30dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-[#f6e7cc]/70 px-4 pb-6 pt-0 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur"
                 aria-label={m.results.title}
             >
                 {routeTarget && (
@@ -1120,7 +1131,7 @@ export function HomeScreen() {
                     </div>
                 )}
 
-                <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#f6e7cc]/70 py-1 backdrop-blur">
+                <div className="sticky top-0 z-10 mb-4 flex items-center justify-between gap-3 bg-[#f6e7cc]/95 pb-1 pt-3 backdrop-blur-md after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-5 after:bg-gradient-to-b after:from-[#f6e7cc]/95 after:to-transparent">
                     <h2 className="text-base font-semibold">{m.results.title}</h2>
                     <div className="flex items-center gap-3">
                         <button type="button" className="text-xs font-medium text-[#b45309]">
