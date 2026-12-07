@@ -1236,7 +1236,6 @@ export function HomeScreen() {
                             />
                             <DrawerItem
                                 label={m.options.ranking}
-                                soon={m.options.comingSoon}
                                 onClick={() => setSelectedOption("ranking")}
                             />
                             <DrawerItem
