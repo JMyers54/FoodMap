@@ -87,6 +87,9 @@ export type RestaurantSearchRow = {
     nombre: string;
     tipo: string;
     direccion: string | null;
+    telefono: string | null;
+    web: string | null;
+    horarios: unknown;
     lat: number;
     lng: number;
     estado: string;
@@ -108,6 +111,9 @@ export async function searchRestaurants(term: string): Promise<RestaurantSearchR
                 r.nombre,
                 r.tipo,
                 r.direccion,
+                r.telefono,
+                r.web,
+                r.horarios,
                 st_y(r.ubicacion::geometry) as lat,
                 st_x(r.ubicacion::geometry) as lng,
                 r.estado,
@@ -152,6 +158,7 @@ export type AdminCreateRestaurantInput = {
     direccion?: string;
     telefono?: string;
     web?: string;
+    horarios?: Record<string, string> | null;
 };
 
 /**
@@ -182,9 +189,9 @@ export async function createRestaurantByAdmin(
         await client.query("BEGIN");
         const { rows } = await client.query<{ id: string }>(
             `insert into public.restaurante
-                (nombre, tipo, ubicacion, direccion, telefono, web, fuente, verificado, estado, creado_por, revisado_por, revisado_en)
-             values ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, $7,
-                     'admin', true, 'aprobado', $8, $8, now())
+                (nombre, tipo, ubicacion, direccion, telefono, web, horarios, fuente, verificado, estado, creado_por, revisado_por, revisado_en)
+             values ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, $7, $8::jsonb,
+                     'admin', true, 'aprobado', $9, $9, now())
              returning id::text as id`,
             [
                 input.nombre,
@@ -194,6 +201,7 @@ export async function createRestaurantByAdmin(
                 input.direccion ?? null,
                 input.telefono ?? null,
                 input.web ?? null,
+                input.horarios && Object.keys(input.horarios).length > 0 ? JSON.stringify(input.horarios) : null,
                 adminId,
             ],
         );
@@ -223,6 +231,104 @@ export async function createRestaurantByAdmin(
     } finally {
         client.release();
     }
+}
+
+export async function updateRestaurantDetailsByAdmin(
+    restauranteId: string,
+    input: {
+        nombre?: string;
+        tipo?: string;
+        direccion?: string | null;
+        telefono?: string | null;
+        web?: string | null;
+        horarios?: Record<string, string> | null;
+    },
+): Promise<boolean> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let i = 1;
+    if (input.nombre !== undefined) {
+        fields.push(`nombre = $${i++}`);
+        values.push(input.nombre);
+    }
+    if (input.tipo !== undefined) {
+        fields.push(`tipo = $${i++}`);
+        values.push(input.tipo);
+    }
+    if (input.direccion !== undefined) {
+        fields.push(`direccion = $${i++}`);
+        values.push(input.direccion);
+    }
+    if (input.telefono !== undefined) {
+        fields.push(`telefono = $${i++}`);
+        values.push(input.telefono);
+    }
+    if (input.web !== undefined) {
+        fields.push(`web = $${i++}`);
+        values.push(input.web);
+    }
+    if (input.horarios !== undefined) {
+        fields.push(`horarios = $${i++}::jsonb`);
+        values.push(input.horarios && Object.keys(input.horarios).length > 0 ? JSON.stringify(input.horarios) : null);
+    }
+    if (fields.length === 0) return true;
+    fields.push(`actualizado = now()`);
+    values.push(restauranteId);
+    const { rowCount } = await getPool().query(
+        `update public.restaurante set ${fields.join(", ")} where id = $${i}::uuid`,
+        values,
+    );
+    return (rowCount ?? 0) > 0;
+}
+
+export async function updateRestaurantDetailsByOwner(
+    restauranteId: string,
+    userId: string,
+    input: {
+        nombre?: string;
+        tipo?: string;
+        direccion?: string | null;
+        telefono?: string | null;
+        web?: string | null;
+        horarios?: Record<string, string> | null;
+    },
+): Promise<boolean> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let i = 1;
+    if (input.nombre !== undefined) {
+        fields.push(`nombre = $${i++}`);
+        values.push(input.nombre);
+    }
+    if (input.tipo !== undefined) {
+        fields.push(`tipo = $${i++}`);
+        values.push(input.tipo);
+    }
+    if (input.direccion !== undefined) {
+        fields.push(`direccion = $${i++}`);
+        values.push(input.direccion);
+    }
+    if (input.telefono !== undefined) {
+        fields.push(`telefono = $${i++}`);
+        values.push(input.telefono);
+    }
+    if (input.web !== undefined) {
+        fields.push(`web = $${i++}`);
+        values.push(input.web);
+    }
+    if (input.horarios !== undefined) {
+        fields.push(`horarios = $${i++}::jsonb`);
+        values.push(input.horarios && Object.keys(input.horarios).length > 0 ? JSON.stringify(input.horarios) : null);
+    }
+    if (fields.length === 0) return true;
+    fields.push(`actualizado = now()`);
+    values.push(restauranteId);
+    values.push(userId);
+    const { rowCount } = await getPool().query(
+        `update public.restaurante set ${fields.join(", ")} where id = $${i}::uuid and creado_por = $${i + 1}::uuid`,
+        values,
+    );
+    return (rowCount ?? 0) > 0;
 }
 
 /**

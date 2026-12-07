@@ -11,6 +11,7 @@ import {
     listPendingRestaurants,
     rejectPendingRestaurant,
     searchRestaurants,
+    updateRestaurantDetailsByAdmin,
     updateRestaurantLocation,
     type PendingRestaurantRow,
     type RestaurantSearchRow,
@@ -105,6 +106,40 @@ export async function createRestaurantAsAdmin(
     const created = await createRestaurantByAdmin(input, adminId);
     if (!created) throw new DuplicateRestaurantError();
     return created;
+}
+
+export async function updateRestaurantDetailsAsAdmin(
+    restauranteId: string,
+    input: {
+        nombre?: string;
+        tipo?: string;
+        direccion?: string | null;
+        telefono?: string | null;
+        web?: string | null;
+        horarios?: Record<string, string> | null;
+    },
+): Promise<void> {
+    if (!(await updateRestaurantDetailsByAdmin(restauranteId, input))) {
+        throw new RestaurantNotFoundError();
+    }
+}
+
+export async function updateRestaurantDetailsAsOwner(
+    restauranteId: string,
+    userId: string,
+    input: {
+        nombre?: string;
+        tipo?: string;
+        direccion?: string | null;
+        telefono?: string | null;
+        web?: string | null;
+        horarios?: Record<string, string> | null;
+    },
+): Promise<void> {
+    const { updateRestaurantDetailsByOwner } = await import("../data/moderation-repository");
+    if (!(await updateRestaurantDetailsByOwner(restauranteId, userId, input))) {
+        throw new RestaurantNotFoundError();
+    }
 }
 
 /** F3-17: DELETE definitivo; las FK en cascada limpian favoritos y filas de origen. */

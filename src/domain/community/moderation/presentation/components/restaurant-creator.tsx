@@ -4,6 +4,12 @@ import { useState } from "react";
 
 import { trpc } from "@/app/trpc";
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
+import {
+    emptySchedule,
+    scheduleToRecord,
+    ScheduleEditor,
+    type ScheduleState,
+} from "@/shared/restaurant-schedule/schedule-offers-editor";
 
 import {
     CAICEDONIA_CENTER,
@@ -36,6 +42,7 @@ const EMPTY: Draft = {
 export function RestaurantCreator() {
     const { m } = useI18n();
     const [draft, setDraft] = useState<Draft>(EMPTY);
+    const [schedule, setSchedule] = useState<ScheduleState>(emptySchedule());
     const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
 
     const lat = Number(draft.lat);
@@ -53,6 +60,7 @@ export function RestaurantCreator() {
         onSuccess: () => {
             setStatus({ text: m.admin.creator.saveOk, ok: true });
             setDraft(EMPTY);
+            setSchedule(emptySchedule());
         },
         onError: (error) => {
             if (error.data?.code === "CONFLICT") {
@@ -140,6 +148,25 @@ export function RestaurantCreator() {
                 </label>
             </div>
 
+            <div className="mt-5 rounded-2xl border border-[#b45309]/10 bg-[#fbf1df]/60 p-4">
+                <ScheduleEditor
+                    value={schedule}
+                    onChange={(next) => { setSchedule(next); setStatus(null); }}
+                    labels={{
+                        title: m.admin.creator.schedule,
+                        hint: m.admin.creator.scheduleHint,
+                        open: m.admin.creator.open,
+                        closed: m.admin.creator.closed,
+                        copyMonday: m.admin.creator.copyMonday,
+                        opensAt: m.admin.creator.opensAt,
+                        closesAt: m.admin.creator.closesAt,
+                        dayNames: m.admin.creator.dayNames,
+                    }}
+                />
+            </div>
+
+
+
             <div className="mt-4">
                 <p className="mb-2 text-xs font-semibold text-[#3b2a1c]/80">{m.admin.locationEditor.selected} *</p>
                 <LocationPicker
@@ -200,7 +227,7 @@ export function RestaurantCreator() {
             <button
                 type="button"
                 disabled={!canSubmit}
-                onClick={() =>
+                onClick={() => {
                     create.mutate({
                         nombre: draft.nombre.trim(),
                         tipo: draft.tipo as (typeof RESTAURANT_TYPES)[number]["value"],
@@ -209,8 +236,9 @@ export function RestaurantCreator() {
                         direccion: draft.direccion.trim() || undefined,
                         telefono: draft.telefono.trim() || undefined,
                         web: draft.web.trim() || undefined,
-                    })
-                }
+                        horarios: scheduleToRecord(schedule),
+                    });
+                }}
                 className="mt-4 rounded-full bg-[#b45309] px-5 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
                 {create.isPending ? m.admin.creator.saving : m.admin.creator.submit}

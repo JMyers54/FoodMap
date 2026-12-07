@@ -10,6 +10,7 @@ export type RestaurantDetail = {
     phone: string | null;
     website: string | null;
     hasHours: boolean;
+    hoursText: Record<string, string> | null;
     lat: number;
     lng: number;
 };
@@ -20,6 +21,11 @@ export async function getRestaurantDetail(
     const row = await findRestaurantById(id);
     if (!row) return null;
 
+    const hoursObj =
+        row.horarios != null && typeof row.horarios === "object" && !Array.isArray(row.horarios)
+            ? (row.horarios as Record<string, string>)
+            : null;
+    const hasHours = hoursObj != null && Object.keys(hoursObj).length > 0;
     return {
         id: row.id,
         name: row.nombre,
@@ -29,11 +35,8 @@ export async function getRestaurantDetail(
         address: row.direccion,
         phone: row.telefono,
         website: row.web,
-        hasHours:
-            row.horarios != null &&
-            (Array.isArray(row.horarios)
-                ? row.horarios.length > 0
-                : Object.keys(row.horarios as object).length > 0),
+        hasHours,
+        hoursText: hasHours ? hoursObj : null,
         lat: row.lat,
         lng: row.lng,
     };

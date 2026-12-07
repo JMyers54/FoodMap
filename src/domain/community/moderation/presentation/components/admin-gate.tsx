@@ -23,7 +23,16 @@ export function AdminGate({ children }: { children: ReactNode }) {
         );
     }
 
-    if (!user || me.isError || !me.data?.admin) {
+    if (me.isError) {
+        return (
+            <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#f6e7cc] px-6 text-center">
+                <p className="text-2xl font-semibold text-[#2b1a10]">Error al comprobar acceso</p>
+                <p className="text-sm text-[#3b2a1c]/70">{me.error.message}</p>
+            </main>
+        );
+    }
+
+    if (!user || !me.data?.admin) {
         return (
             <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#f6e7cc] px-6 text-center">
                 <p className="text-2xl font-semibold text-[#2b1a10]">{m.admin.notFoundTitle}</p>

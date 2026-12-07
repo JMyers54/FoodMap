@@ -17,6 +17,7 @@ export const createRestaurantSchema = z.object({
     direccion: z.string().trim().max(200).optional(),
     telefono: z.string().trim().max(40).optional(),
     web: z.string().trim().max(200).optional(),
+    horarios: z.record(z.string(), z.string().trim().max(60)).optional(),
 });
 
 export type CreateRestaurantInput = z.infer<typeof createRestaurantSchema>;
@@ -64,8 +65,8 @@ export async function createRestaurant(
         await client.query("BEGIN");
         const { rows } = await client.query<{ id: string }>(
             `insert into public.restaurante
-                (nombre, tipo, ubicacion, direccion, telefono, web, fuente, verificado, estado, creado_por)
-             values ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, $7, 'usuario', false, 'pendiente', $8)
+                (nombre, tipo, ubicacion, direccion, telefono, web, horarios, fuente, verificado, estado, creado_por)
+             values ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, $7, $8::jsonb, 'usuario', false, 'pendiente', $9)
              returning id::text as id`,
             [
                 input.nombre,
@@ -75,6 +76,7 @@ export async function createRestaurant(
                 input.direccion ?? null,
                 input.telefono ?? null,
                 input.web ?? null,
+                input.horarios && Object.keys(input.horarios).length > 0 ? JSON.stringify(input.horarios) : null,
                 userId,
             ],
         );

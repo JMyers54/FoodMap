@@ -35,7 +35,7 @@ import { ROUTE_MODES, type RouteMode } from "@domain/navigation/routes/schema";
 
 import { categoryOf, FOOD_CATEGORIES, type FoodCategory } from "@/shared/food-categories";
 
-import { FOOD_EVENTS } from "@domain/discovery/events/business/events";
+// eventos: cargados desde la API (tabla public.evento)
 import { RestaurantCard } from "../components/restaurant-card";
 
 type NearbyRestaurant = {
@@ -53,6 +53,7 @@ type RestaurantType = FoodCategory;
 type DrawerOption =
     | "account"
     | "add"
+    | "my"
     | "favorites"
     | "ranking"
     | "events"
@@ -181,6 +182,8 @@ export function HomeScreen() {
         : locale.startsWith("pt")
           ? "Configurações"
           : "Ajustes";
+    const myRestaurantsQuery = trpc.restaurants.myList.useQuery(undefined, { enabled: !!user });
+    const hasMyRestaurant = (myRestaurantsQuery.data?.length ?? 0) > 0;
 
     const [types, setTypes] = useState<RestaurantType[]>([]);
     const [cuisines, setCuisines] = useState<string[]>([]);
@@ -575,36 +578,24 @@ export function HomeScreen() {
         setFiltersOpen(false);
     };
     const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-    const [participantState, setParticipantState] = useState<{
-        name: string;
-        status: "loading" | "error";
-    } | null>(null);
-    const selectedEvent = FOOD_EVENTS.find((event) => event.id === selectedEventId) ?? null;
-    // Busca el local participante por nombre y lo muestra en el mapa con su ruta.
-    const openParticipant = async (name: string) => {
-        if (participantState?.status === "loading") return;
-        setParticipantState({ name, status: "loading" });
-        try {
-            const results = await utils.search.places.fetch({
-                q: name,
-                lat: queryPosition?.lat,
-                lng: queryPosition?.lng,
-                locale,
-                limit: 1,
-            });
-            const place = results[0];
-            if (!place) {
-                setParticipantState({ name, status: "error" });
-                return;
-            }
-            selectPlace(place);
-            setParticipantState(null);
-            setOptionsOpen(false);
-            optionsTriggerRef.current?.focus();
-        } catch {
-            setParticipantState({ name, status: "error" });
-        }
-    };
+    const eventsQuery = trpc.events.list.useQuery(undefined, { staleTime: 60_000 });
+    const eventParticipants = trpc.events.participants.useQuery(
+        { eventId: selectedEventId ?? "" },
+        { enabled: !!selectedEventId },
+    );
+    const myRestaurantsForEvents = trpc.restaurants.myList.useQuery(undefined, { enabled: !!user && selectedOption === "events" });
+    const [eventRestaurantId, setEventRestaurantId] = useState<string>("");
+    const eventForRestaurant = trpc.events.forRestaurant.useQuery(
+        { restauranteId: eventRestaurantId },
+        { enabled: !!eventRestaurantId && selectedOption === "events" },
+    );
+    const joinEvent = trpc.events.join.useMutation({
+        onSuccess: () => { void utils.events.forRestaurant.invalidate({ restauranteId: eventRestaurantId }); void utils.events.participants.invalidate({ eventId: selectedEventId ?? "" }); void utils.events.list.invalidate(); },
+    });
+    const leaveEvent = trpc.events.leave.useMutation({
+        onSuccess: () => { void utils.events.forRestaurant.invalidate({ restauranteId: eventRestaurantId }); void utils.events.participants.invalidate({ eventId: selectedEventId ?? "" }); void utils.events.list.invalidate(); },
+    });
+    const selectedEvent = (eventsQuery.data ?? []).find((event) => event.id === selectedEventId) ?? null;
     const clearSearch = () => {
         setSearchFocus(null);
         setSearchText("");
@@ -1236,8 +1227,8 @@ export function HomeScreen() {
                                 onClick={() => setSelectedOption("account")}
                             />
                             <DrawerItem
-                                label={m.account.addRestaurant}
-                                onClick={() => setSelectedOption("add")}
+                                label={hasMyRestaurant ? (m.account.myRestaurant ?? "Mi restaurante") : m.account.addRestaurant}
+                                onClick={() => setSelectedOption(hasMyRestaurant ? "my" : "add")}
                             />
                             <DrawerItem
                                 label={m.account.favorites}
@@ -1268,7 +1259,6 @@ export function HomeScreen() {
                                 onClick={() => {
                                     if (selectedOption === "events" && selectedEventId) {
                                         setSelectedEventId(null);
-                                        setParticipantState(null);
                                     } else {
                                         setSelectedOption(null);
                                     }
@@ -1479,6 +1469,24 @@ export function HomeScreen() {
                                             </button>
                                         </div>
                                     ))}
+                                </section>
+                            )}
+
+                            {selectedOption === "my" && (
+                                <section className="space-y-3 rounded-2xl border border-black/10 bg-[#fbf1df]/45 p-4 text-sm">
+                                    <p className="text-xs text-black/60">
+                                        {m.account.myRestaurant ?? "Mi restaurante"}
+                                    </p>
+                                    <a
+                                        href="/mi-restaurante"
+                                        className="inline-flex rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8]"
+                                    >
+                                        Abrir Mi restaurante
+                                    </a>
+                                    {myRestaurantsQuery.isPending && <p className="text-xs text-black/60">Cargando…</p>}
+                                    {myRestaurantsQuery.isSuccess && myRestaurantsQuery.data.length === 0 && (
+                                        <p className="text-xs text-black/60">Aún no tienes restaurantes registrados.</p>
+                                    )}
                                 </section>
                             )}
 
@@ -1793,54 +1801,91 @@ export function HomeScreen() {
                                     </h3>
                                     {!selectedEvent ? (
                                         <div className="mt-3 space-y-2">
-                                            {FOOD_EVENTS.map((event) => (
+                                            {eventsQuery.isPending && <p className="text-xs text-black/60">…</p>}
+                                            {eventsQuery.isSuccess && eventsQuery.data.length === 0 && (
+                                                <p className="text-xs text-black/60">{m.events.noEvents}</p>
+                                            )}
+                                            {(eventsQuery.data ?? []).map((event) => (
                                                 <button
                                                     key={event.id}
                                                     type="button"
-                                                    onClick={() => setSelectedEventId(event.id)}
+                                                    onClick={() => { setSelectedEventId(event.id); setEventRestaurantId(""); }}
                                                     aria-label={`Ver restaurantes de ${event.name}`}
                                                     className="flex w-full items-center justify-between gap-3 rounded-2xl border border-black/10 bg-[#fbf1df] px-4 py-3 text-left text-sm font-semibold text-black/80 shadow-sm transition-colors hover:bg-[#f6e7cc] focus:outline-none focus:ring-2 focus:ring-black/30"
                                                 >
                                                     <span>{event.name}</span>
-                                                    <span aria-hidden="true" className="text-lg text-[#b45309]">
-                                                        →
-                                                    </span>
+                                                    <span className="text-[11px] font-normal text-black/50">{event.participants} · <span className="text-[#b45309]">→</span></span>
                                                 </button>
                                             ))}
                                         </div>
                                     ) : (
-                                        <div className="mt-3 space-y-2">
-                                            <p className="text-xs text-black/55">Restaurantes participantes</p>
-                                            {selectedEvent.participants.length === 0 && (
-                                                <p className="text-xs text-black/60">
-                                                    Aún no hay restaurantes confirmados para este evento.
-                                                </p>
+                                        <div className="mt-3 space-y-3">
+                                            <p className="text-xs text-black/55">{m.events.participants}</p>
+                                            {eventParticipants.isPending && <p className="text-xs text-black/60">…</p>}
+                                            {eventParticipants.isSuccess && eventParticipants.data.length === 0 && (
+                                                <p className="text-xs text-black/60">{m.events.none}</p>
                                             )}
-                                            {selectedEvent.participants.map((name) => (
-                                                <div
-                                                    key={name}
-                                                    className="rounded-2xl border border-black/10 bg-[#fbf1df] p-3"
-                                                >
-                                                    <p className="text-sm font-semibold text-black/80">{name}</p>
+                                            {(eventParticipants.data ?? []).map((p) => (
+                                                <div key={p.restaurantId} className="rounded-2xl border border-black/10 bg-[#fbf1df] p-3">
+                                                    <p className="text-sm font-semibold text-black/80">{p.name}</p>
                                                     <button
                                                         type="button"
-                                                        onClick={() => openParticipant(name)}
-                                                        disabled={participantState?.status === "loading"}
-                                                        className="mt-2 text-xs font-medium text-[#b45309] underline disabled:opacity-60"
+                                                        onClick={() => {
+                                                            setSearchFocus({ id: p.restaurantId, lat: p.lat, lng: p.lng, name: p.name });
+                                                            setRouteTarget({ id: p.restaurantId, name: p.name, type: p.type as RestaurantType, cuisines: [], lat: p.lat, lng: p.lng, distanceM: 0 });
+                                                            setOptionsOpen(false);
+                                                        }}
+                                                        className="mt-2 text-xs font-medium text-[#b45309] underline"
                                                     >
-                                                        {participantState?.name === name &&
-                                                        participantState.status === "loading"
-                                                            ? "…"
-                                                            : m.favorites.viewOnMap}
+                                                        {m.favorites.viewOnMap}
                                                     </button>
-                                                    {participantState?.name === name &&
-                                                        participantState.status === "error" && (
-                                                            <p role="alert" className="mt-1 text-xs text-red-700">
-                                                                No se encontró este local o no hay conexión.
-                                                            </p>
-                                                        )}
                                                 </div>
                                             ))}
+
+                                            <div className="mt-2 rounded-2xl border border-[#b45309]/20 bg-white/70 p-3">
+                                                <p className="text-xs font-semibold text-[#3b2a1c]/80">{m.events.joinHint}</p>
+                                                {!user && <p className="mt-1 text-[11px] text-[#3b2a1c]/60">{m.account.signInPrompt}</p>}
+                                                {user && myRestaurantsForEvents.isSuccess && myRestaurantsForEvents.data.length === 0 && (
+                                                    <p className="mt-1 text-[11px] text-[#3b2a1c]/60">{m.events.noMyRestaurants}</p>
+                                                )}
+                                                {user && (myRestaurantsForEvents.data?.length ?? 0) > 0 && (
+                                                    <div className="mt-2 space-y-2">
+                                                        <label className="block text-[11px] text-[#3b2a1c]/70">
+                                                            {m.events.selectRestaurant}
+                                                            <select
+                                                                value={eventRestaurantId}
+                                                                onChange={(e) => setEventRestaurantId(e.target.value)}
+                                                                className="mt-1 w-full rounded-xl border border-[#b45309]/25 bg-white px-3 py-2 text-xs"
+                                                            >
+                                                                <option value="">—</option>
+                                                                {myRestaurantsForEvents.data?.map((r) => (
+                                                                    <option key={r.id} value={r.id}>{r.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        {eventRestaurantId && (() => {
+                                                            const joined = (eventForRestaurant.data ?? []).includes(selectedEvent.id);
+                                                            const pending = joinEvent.isPending || leaveEvent.isPending;
+                                                            return (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={pending}
+                                                                    onClick={() => {
+                                                                        if (joined) leaveEvent.mutate({ eventId: selectedEvent.id, restauranteId: eventRestaurantId });
+                                                                        else joinEvent.mutate({ eventId: selectedEvent.id, restauranteId: eventRestaurantId });
+                                                                    }}
+                                                                    className={`rounded-full px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${joined ? "bg-[#7c2d12]" : "bg-[#b45309]"}`}
+                                                                >
+                                                                    {pending ? "…" : joined ? m.events.leave : m.events.join}
+                                                                </button>
+                                                            );
+                                                        })()}
+                                                        {(joinEvent.isError || leaveEvent.isError) && (
+                                                            <p className="text-[11px] text-[#b91c1c]">{(joinEvent.error ?? leaveEvent.error)?.message}</p>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
                                     )}
                                 </section>

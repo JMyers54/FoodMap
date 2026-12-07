@@ -3,13 +3,14 @@
 import { useState } from "react";
 
 import { useI18n } from "@/shared/i18n/provider/locale-provider";
+import { EventsAdmin } from "@/domain/community/events/presentation/components/events-admin";
 
 import { LocationEditor } from "./location-editor";
 import { PendingQueue } from "./pending-queue";
 import { RestaurantCreator } from "./restaurant-creator";
 import { RestaurantDeleter } from "./restaurant-deleter";
 
-type Tab = "pending" | "add" | "delete" | "location";
+type Tab = "pending" | "add" | "delete" | "location" | "events";
 
 export function ModerationPanel() {
     const { m } = useI18n();
@@ -19,6 +20,7 @@ export function ModerationPanel() {
         { id: "add", label: m.admin.tabs.add },
         { id: "delete", label: m.admin.tabs.delete },
         { id: "location", label: m.admin.tabs.location },
+        { id: "events", label: m.admin.tabs.events },
     ];
 
     return (
@@ -51,6 +53,7 @@ export function ModerationPanel() {
                     {tab === "add" && <RestaurantCreator />}
                     {tab === "delete" && <RestaurantDeleter />}
                     {tab === "location" && <LocationEditor />}
+                    {tab === "events" && <EventsAdmin />}
                 </div>
             </div>
         </main>

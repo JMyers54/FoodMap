@@ -21,6 +21,7 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
         { enabled: !!user },
     );
     const reviewsQuery = trpc.reviews.list.useQuery({ restauranteId: id });
+    const photosQuery = trpc.restaurants.photos.useQuery({ restauranteId: id });
     const [reviewText, setReviewText] = useState("");
     const [reviewStatus, setReviewStatus] = useState<{ ok: boolean; text: string } | null>(null);
     const [editingReview, setEditingReview] = useState(false);
@@ -46,6 +47,7 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
     const [showReport, setShowReport] = useState(false);
     const [motivo, setMotivo] = useState("");
     const [reportStatus, setReportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+    const [shareStatus, setShareStatus] = useState<string | null>(null);
     const report = trpc.reports.create.useMutation({
         onSuccess: () => {
             setReportStatus({ ok: true, text: m.report.sent });
@@ -79,6 +81,28 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
         : `https://${restaurant.website}`;
     const hasContact = Boolean(restaurant.address || restaurant.phone || restaurant.website);
 
+    const handleShare = async () => {
+        const url = typeof window !== "undefined" ? window.location.href : "";
+        const title = restaurant.name;
+        const text = m.share?.message?.replace("{name}", restaurant.name) ?? `Mira ${restaurant.name} en FoodMap`;
+        try {
+            if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+                await navigator.share({ title, text, url });
+                return;
+            }
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(url);
+                setShareStatus(m.share?.copied ?? "Enlace copiado");
+                window.setTimeout(() => setShareStatus(null), 2500);
+                return;
+            }
+            setShareStatus(m.share?.copyFailed ?? "No se pudo compartir");
+            window.setTimeout(() => setShareStatus(null), 2500);
+        } catch {
+            // cancelado o no disponible
+        }
+    };
+
     return (
         <main className="min-h-dvh bg-[#f6e7cc] px-4 pb-12 pt-5 text-[#2b1a10]">
             <div className="mx-auto max-w-lg">
@@ -101,7 +125,31 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                         </span>
                     )}
                     {cuisines && <p className="mt-2 text-xs text-[#3b2a1c]/65">{cuisines}</p>}
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleShare}
+                            className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#b45309] px-4 py-2 text-xs font-semibold text-[#fff7e8]"
+                        >
+                            {m.share?.button ?? "Compartir"}
+                        </button>
+                        {shareStatus && <span className="text-xs text-[#166534]" role="status">{shareStatus}</span>}
+                    </div>
                 </header>
+
+            {photosQuery.isSuccess && photosQuery.data.length > 0 && (
+                <section className="mt-5 rounded-2xl bg-[#f2dfbe] p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">Fotos</p>
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {photosQuery.data.map((p) => (
+                            <a key={p.id} href={p.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl bg-[#e9d8b6]">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={p.url} alt={`Foto de ${restaurant.name}`} loading="lazy" className="h-32 w-full object-cover transition-transform hover:scale-[1.02]" referrerPolicy="no-referrer" />
+                            </a>
+                        ))}
+                    </div>
+                </section>
+            )}
 
             <section className="mt-5 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
                 <p className="text-[11px] uppercase tracking-wide text-[#3b2a1c]/65">
@@ -187,7 +235,10 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                                     {m.detail.phone}
                                 </dt>
                                 <dd className="mt-0.5">
-                                    <a href={`tel:${restaurant.phone}`} className="text-[#b45309]">
+                                    <a
+                                        href={`tel:${restaurant.phone}`}
+                                        className="inline-flex min-h-11 items-center rounded-full bg-[#b45309] px-4 py-2 text-sm font-semibold text-[#fff7e8]"
+                                    >
                                         {restaurant.phone}
                                     </a>
                                 </dd>
@@ -220,10 +271,21 @@ export function RestaurantDetailScreen({ id }: { id: string }) {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">
                     {m.detail.hours}
                 </p>
-                <p className="mt-1 text-[#3b2a1c]/80">
-                    {restaurant.hasHours ? m.detail.hoursAvailable : m.detail.hoursUnavailable}
-                </p>
+                {restaurant.hoursText ? (
+                    <ul className="mt-2 space-y-1 text-[#3b2a1c]/85">
+                        {Object.entries(restaurant.hoursText).map(([day, val]) => (
+                            <li key={day} className="flex justify-between gap-2 text-xs">
+                                <span className="font-medium capitalize text-[#3b2a1c]/70">{day}</span>
+                                <span>{String(val)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="mt-1 text-[#3b2a1c]/80">{m.detail.hoursUnavailable}</p>
+                )}
             </section>
+
+
 
             <section className="mt-3 rounded-2xl bg-[#f2dfbe] p-4 text-sm">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[#3b2a1c]/60">

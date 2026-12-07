@@ -1,4 +1,5 @@
 import { favoritesRouter } from "@/domain/community/favorites/presentation/http/router";
+import { eventsRouter } from "@/domain/community/events/presentation/http/router";
 import { moderationRouter } from "@/domain/community/moderation/presentation/http/router";
 import { ratingsRouter } from "@/domain/community/ratings/presentation/http/router";
 import { reportsRouter } from "@/domain/community/reports/presentation/http/router";
@@ -17,6 +18,7 @@ export const appRouter = router({
   reviews: reviewsRouter,
   moderation: moderationRouter,
   reports: reportsRouter,
+  events: eventsRouter,
 });
 
 export type AppRouter = typeof appRouter;

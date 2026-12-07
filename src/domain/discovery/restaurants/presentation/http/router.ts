@@ -8,6 +8,8 @@ import {
     RESTAURANT_TYPES,
 } from "../../business/create-restaurant";
 import { getRestaurantDetail } from "../../business/restaurant-detail";
+import { getMyRestaurants } from "../../business/my-restaurants";
+import { addPhotoAsOwner, getRestaurantPhotos, removePhotoAsOwner } from "../../business/restaurant-photos";
 import { listNearbyRestaurants } from "../../business/nearby-restaurants";
 import { listTopRatedRestaurants } from "../../business/top-rated-restaurants";
 
@@ -41,6 +43,24 @@ export const restaurantsRouter = router({
             }),
         )
         .query(({ input }) => listTopRatedRestaurants(input)),
+
+    myList: protectedProcedure.query(({ ctx }) => getMyRestaurants(ctx.user.id)),
+
+    photos: publicProcedure.input(z.object({ restauranteId: z.string().uuid() })).query(({ input }) => getRestaurantPhotos(input.restauranteId)),
+
+    addPhoto: protectedProcedure
+        .input(z.object({ restauranteId: z.string().uuid(), url: z.string().url().max(2000) }))
+        .mutation(async ({ ctx, input }) => {
+            await addPhotoAsOwner(input.restauranteId, ctx.user.id, input.url);
+            return { ok: true };
+        }),
+
+    removePhoto: protectedProcedure
+        .input(z.object({ restauranteId: z.string().uuid(), photoId: z.string().uuid() }))
+        .mutation(async ({ ctx, input }) => {
+            await removePhotoAsOwner(input.restauranteId, ctx.user.id, input.photoId);
+            return { ok: true };
+        }),
 
     create: protectedProcedure
         .input(createRestaurantSchema)
